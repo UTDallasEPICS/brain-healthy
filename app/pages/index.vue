@@ -1,4 +1,55 @@
 <script setup lang="ts">
+  type House = {
+    name: string
+    baseAssetKey: string
+    coins: number
+    decorations: {
+      id: string
+      name: string
+      assetKey: string
+      positionX: number | null
+      positionY: number | null
+      rotation: number | null
+    }[]
+  }
+
+  const { data: house, error } = await useFetch<House>('/api/house', { key: HOUSE_KEY })
+
+  const { setBalance } = useCoinBalance()
+  watchEffect(() => {
+    if (house.value) setBalance(house.value.coins)
+  })
+</script>
+
+<template>
+  <div>
+    <div class="bg-sky-light dark:bg-navy fixed inset-0 -z-10" aria-hidden="true">
+      <UIcon name="i-lucide-cloud" class="absolute top-24 right-4 size-20 text-white" />
+      <UIcon name="i-lucide-cloud" class="absolute bottom-32 left-2 size-16 text-white" />
+    </div>
+
+    <div class="mx-auto max-w-xl space-y-6 px-4 py-8">
+      <p v-if="error" class="border-outline bg-blush text-ink rounded-xl border-2 p-3 text-sm">
+        Your home could not load. Please refresh and try again.
+      </p>
+
+      <HomeRoomView :decorations="house?.decorations" :room-asset="house?.baseAssetKey">
+        <template #avatar>
+          <div
+            class="border-outline bg-lavender text-ink grid aspect-square w-full place-items-center rounded-full border-2"
+            title="Your avatar"
+          >
+            <UIcon name="i-lucide-brain-circuit" class="size-3/5" />
+          </div>
+        </template>
+      </HomeRoomView>
+
+      <BaseButton label="Decorate" to="/decorate" color="blue" icon="i-lucide-paintbrush" />
+    </div>
+  </div>
+</template>
+<!--
+<script setup lang="ts">
   type HouseItem = {
     id: string
     name: string
@@ -9,9 +60,15 @@
   }
   type House = { name: string; coins: number; decorations: HouseItem[] }
   type OwnedDecoration = { id: string; name: string; assetKey: string; equipped: boolean }
-  const { data: house, pending, error, refresh: refreshHouse } = await useFetch<House>('/api/house')
+  const {
+    data: house,
+    pending,
+    error,
+    refresh: refreshHouse,
+  } = await useFetch<House>('/api/house', { key: HOUSE_KEY })
   const { data: inventory, refresh: refreshInventory } = await useFetch<OwnedDecoration[]>(
-    '/api/decorations/inventory'
+    '/api/decorations/inventory',
+    { key: INVENTORY_KEY }
   )
   const placing = ref<string | null>(null)
   const placementNotice = ref('')
@@ -28,23 +85,54 @@
             : 'plant-sunny'
     return `/decor/${file}.svg`
   }
+  const CLAMP = { minX: 4, maxX: 96, minY: 10, maxY: 90 }
+  let grabOffset = { x: 0, y: 0 }
+  let pendingMove: PointerEvent | null = null
+  let frame = 0
+  function pointerToPercent(event: PointerEvent) {
+    const el = roomElement.value
+    if (!el) return null
+    // Absolute children are positioned inside the border, so measure from the padding box.
+    const bounds = el.getBoundingClientRect()
+    const left = bounds.left + el.clientLeft
+    const top = bounds.top + el.clientTop
+    return {
+      x: ((event.clientX - left) / el.clientWidth) * 100,
+      y: ((event.clientY - top) / el.clientHeight) * 100,
+    }
+  }
+  function applyDrag() {
+    frame = 0
+    const event = pendingMove
+    pendingMove = null
+    if (!event || !dragging.value) return
+    const point = pointerToPercent(event)
+    if (!point) return
+    dragging.value.positionX = Math.max(CLAMP.minX, Math.min(CLAMP.maxX, point.x - grabOffset.x))
+    dragging.value.positionY = Math.max(CLAMP.minY, Math.min(CLAMP.maxY, point.y - grabOffset.y))
+  }
   function showDragPosition(event: PointerEvent) {
-    if (!dragging.value || !roomElement.value || !house.value) return
-    const bounds = roomElement.value.getBoundingClientRect()
-    dragging.value.positionX = Math.max(
-      3,
-      Math.min(97, ((event.clientX - bounds.left) / bounds.width) * 100)
-    )
-    dragging.value.positionY = Math.max(
-      8,
-      Math.min(86, ((event.clientY - bounds.top) / bounds.height) * 100)
-    )
+    if (!dragging.value) return
+    pendingMove = event
+    if (!frame) frame = requestAnimationFrame(applyDrag)
   }
   function startDrag(item: HouseItem, event: PointerEvent) {
+    const index = house.value?.decorations.findIndex((d) => d.id === item.id) ?? 0
+    const x = item.positionX ?? 28 + index * 17
+    const y = item.positionY ?? 68
+    item.positionX = x
+    item.positionY = y
+    const point = pointerToPercent(event)
+    // Keep the item under the cursor exactly where it was grabbed (no jump).
+    grabOffset = point ? { x: point.x - x, y: point.y - y } : { x: 0, y: 0 }
     dragging.value = item
     roomElement.value?.setPointerCapture(event.pointerId)
   }
   async function finishDrag() {
+    if (frame) {
+      cancelAnimationFrame(frame)
+      applyDrag()
+    }
     const item = dragging.value
     dragging.value = null
     if (!item) return
@@ -91,7 +179,6 @@
 <template>
   <main class="play-page home-page">
     <section class="welcome">
-      <span class="coin-pill">{{ house?.coins ?? 0 }} coins</span>
       <p class="eyebrow">A LITTLE SPACE TO GROW</p>
       <h1>Welcome home<span>.</span></h1>
       <p>Your cozy corner is ready whenever you are.</p>
@@ -130,19 +217,25 @@
             :style="{
               left: `${item.positionX ?? 28 + index * 17}%`,
               top: `${item.positionY ?? 68}%`,
-              transform: `rotate(${item.rotation ?? 0}deg)`,
+              transform: `translate(-50%, -50%) rotate(${item.rotation ?? 0}deg)`,
             }"
             :alt="item.name"
             :title="`${item.name} — drag to move`"
             draggable="false"
             @pointerdown.prevent="startDrag(item, $event)"
           />
+          <div
+            v-if="dragging"
+            class="drop-marker"
+            :style="{ left: `${dragging.positionX}%`, top: `${dragging.positionY}%` }"
+            aria-hidden="true"
+          />
           <p class="room-message">
             {{ pending ? 'Getting your room ready…' : 'A calm place, just for you' }}
           </p>
         </div>
         <NuxtLink to="/shop" class="primary-button decorate-button"
-          >✧ &nbsp; Visit the shop</NuxtLink
+          >✧ &nbsp; Visit the Shop</NuxtLink
         >
       </article>
       <aside class="home-aside">
@@ -153,7 +246,6 @@
             {{ inventory?.length ?? 0 }} cozy {{ inventory?.length === 1 ? 'thing' : 'things' }}
           </h2>
           <p>Little touches make a space feel like yours.</p>
-          <NuxtLink to="/shop" class="text-link">Find something lovely <span>→</span></NuxtLink>
         </article>
         <article class="side-card soft-side">
           <span class="side-icon">🌿</span>
@@ -179,6 +271,6 @@
         </div>
       </div>
     </section>
-    <BottomNav active="home" />
   </main>
 </template>
+-->
