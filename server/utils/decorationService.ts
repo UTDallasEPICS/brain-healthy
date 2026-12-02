@@ -55,7 +55,6 @@ export function getPlacedDecorations(userId: string, houseId: string) {
       id: userItems.id,
       decorationId: decorItems.id,
       name: decorItems.name,
-      category: decorItems.category,
       assetKey: decorItems.assetKey,
       positionX: userItems.positionX,
       positionY: userItems.positionY,

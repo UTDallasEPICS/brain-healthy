@@ -19,7 +19,7 @@
     pending,
     error,
     refresh,
-  } = await useFetch<OwnedDecoration[]>('/api/decorations/inventory')
+  } = await useFetch<OwnedDecoration[]>('/api/decorations/inventory', { key: INVENTORY_KEY })
   const categories = [
     { id: 'all', label: 'All' },
     { id: 'furniture', label: 'Furniture' },
@@ -110,7 +110,7 @@
         method: 'PATCH',
         body: { equipped },
       })
-      await Promise.all([refresh(), refreshNuxtData('/api/house')])
+      await Promise.all([refresh(), refreshNuxtData(HOUSE_KEY)])
     } catch (cause) {
       actionError.value = errorMessage(cause)
     } finally {
