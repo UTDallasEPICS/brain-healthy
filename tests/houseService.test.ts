@@ -67,6 +67,7 @@ describe('houseService', () => {
         decorationId: 'lamp',
         name: 'Lamp',
         assetKey: 'lamp',
+        category: 'furniture',
         positionX: 1,
         positionY: 2,
         rotation: 90,

@@ -28,7 +28,7 @@
       <UIcon name="i-lucide-cloud" class="absolute bottom-32 left-2 size-16 text-white" />
     </div>
 
-    <div class="mx-auto max-w-xl space-y-6 px-4 py-8">
+    <div class="mx-auto max-w-sm space-y-6 px-4 py-6">
       <p v-if="error" class="border-outline bg-blush text-ink rounded-xl border-2 p-3 text-sm">
         Your home could not load. Please refresh and try again.
       </p>

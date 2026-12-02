@@ -15,15 +15,7 @@
   const notice = ref('')
   const buying = ref<string | null>(null)
   function assetImage(assetKey: string) {
-    const file =
-      assetKey === 'decor/plant-sunny'
-        ? 'plant-sunny'
-        : assetKey === 'decor/lamp-reading'
-          ? 'lamp-reading'
-          : assetKey === 'decor/rug-cloud'
-            ? 'rug-cloud'
-            : 'plant-sunny'
-    return `/decor/${file}.svg`
+    return `/${assetKey}.svg`
   }
   function errorText(cause: unknown) {
     const failure = cause as { data?: { statusMessage?: string }; message?: string }
