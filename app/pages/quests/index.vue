@@ -85,7 +85,7 @@
     <section aria-labelledby="quests-heading" class="space-y-4">
       <div class="flex items-end justify-between gap-3">
         <div>
-          <h2 id="quests-heading" class="text-2xl font-bold">Quests</h2>
+          <h2 id="quests-heading" class="text-2xl font-bold">Quests &amp; Lessons</h2>
           <p class="text-sm opacity-75">Small healthy habits. Each one earns coins.</p>
         </div>
         <span v-if="quests?.length" class="text-sm font-bold whitespace-nowrap">
