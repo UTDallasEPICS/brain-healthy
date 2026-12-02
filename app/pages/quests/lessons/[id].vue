@@ -51,7 +51,7 @@
 
 <template>
   <UContainer v-if="lesson" class="max-w-3xl space-y-6 py-8">
-    <UButton to="/quests" variant="ghost" icon="i-lucide-arrow-left" label="Quests" />
+    <UButton to="/quests" variant="ghost" icon="i-lucide-arrow-left" label="Quests &amp; Lessons" />
 
     <div>
       <h1 class="text-2xl font-bold">{{ lesson.title }}</h1>
@@ -122,7 +122,7 @@
         />
         <div class="flex gap-2">
           <UButton v-if="!result.passed" label="Retry quiz" @click="retry" />
-          <UButton v-else to="/quests" label="Back to quests" />
+          <UButton v-else to="/quests" label="Back to Quests &amp; Lessons" />
         </div>
       </div>
       <UButton
