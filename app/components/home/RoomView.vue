@@ -70,15 +70,16 @@
   })
 </script>
 
+
 <template>
   <div
     ref="wrapper"
     :class="isOpen ? 'bg-page fixed inset-0 z-50 flex items-center justify-center p-4' : 'w-full'"
   >
-    <!-- When open, letterbox the 9:5 room inside the viewport (minus the p-4 padding). -->
+    <!-- When open, letterbox the room (286:330) inside the viewport (minus the p-4 padding). -->
     <div
-      class="border-outline relative aspect-[9/5] overflow-hidden rounded-2xl border-2"
-      :class="isOpen ? 'w-[min(100%,calc((100dvh_-_2rem)*9/5))]' : 'w-full'"
+      class="relative aspect-[286/330]"
+      :class="isOpen ? 'w-[min(100%,calc((100dvh_-_2rem)*286/330))]' : 'w-full'"
     >
       <img :src="imageFor(roomAsset)" alt="Your room" class="absolute inset-0 size-full" />
       <img
@@ -86,16 +87,17 @@
         :key="item.id"
         :src="imageFor(item.assetKey)"
         :alt="item.name"
-        class="absolute w-[15%]"
+        class="pointer-events-none absolute w-[15%]"
         :style="{
           left: `${item.positionX ?? 50}%`,
           top: `${item.positionY ?? 50}%`,
-          transform: `translate(-50%, -50%) rotate(${item.rotation ?? 0}deg)`,
+          transform: decorationTransform(item.rotation),
         }"
       />
-      <div class="absolute top-[72%] left-1/2 w-[13%] -translate-x-1/2 -translate-y-1/2">
+      <div class="absolute top-[74%] left-1/2 w-[13%] -translate-x-1/2 -translate-y-1/2">
         <slot name="avatar" />
       </div>
+      <slot />
       <button
         v-if="allowFullscreen"
         type="button"

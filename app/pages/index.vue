@@ -34,7 +34,7 @@
       Decorate button. Width = that height × 9/5, with an 18rem floor for short screens.
     -->
     <div class="mx-auto w-full max-w-[1120px] px-3 py-4 sm:px-4">
-      <div class="mx-auto w-[min(100%,max(18rem,calc((100dvh_-_16rem)*9/5)))] space-y-4">
+      <div class="mx-auto w-[min(100%,max(18rem,calc((100dvh_-_16rem)*286/330)))] space-y-4">
         <p v-if="error" class="border-outline bg-blush text-ink rounded-xl border-2 p-3 text-sm">
           Your home could not load. Please refresh and try again.
         </p>
