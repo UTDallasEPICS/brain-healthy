@@ -3,7 +3,7 @@
     { label: 'Home', to: '/', icon: 'i-lucide-house' },
     { label: 'Avatar', to: '/avatar', icon: 'i-lucide-sun' },
     { label: 'Friends', to: '/friends', icon: 'i-lucide-users' },
-    { label: 'Quests', to: '/quests', icon: 'i-lucide-clipboard-list' },
+    { label: 'Quests & Lessons', to: '/quests', icon: 'i-lucide-clipboard-list' },
     { label: 'Inventory', to: '/inventory', icon: 'i-lucide-box' },
   ]
 

@@ -129,6 +129,7 @@ export function getUserInventory(userId: string) {
       id: userItems.id,
       decorationId: decorItems.id,
       name: decorItems.name,
+      category: decorItems.category,
       assetKey: decorItems.assetKey,
       description: decorItems.description,
       priceCoins: decorItems.priceCoins,

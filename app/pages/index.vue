@@ -28,23 +28,25 @@
       <UIcon name="i-lucide-cloud" class="absolute bottom-32 left-2 size-16 text-white" />
     </div>
 
-    <div class="mx-auto max-w-xl space-y-6 px-4 py-8">
-      <p v-if="error" class="border-outline bg-blush text-ink rounded-xl border-2 p-3 text-sm">
-        Your home could not load. Please refresh and try again.
-      </p>
+    <!--
+      The room fills the header's width (max-w-[1120px]) but is never taller than
+      the viewport minus ~16rem: header, bottom nav, page padding, gap and the
+      Decorate button. Width = that height × 9/5, with an 18rem floor for short screens.
+    -->
+    <div class="mx-auto w-full max-w-[1120px] px-3 py-4 sm:px-4">
+      <div class="mx-auto w-[min(100%,max(18rem,calc((100dvh_-_16rem)*9/5)))] space-y-4">
+        <p v-if="error" class="border-outline bg-blush text-ink rounded-xl border-2 p-3 text-sm">
+          Your home could not load. Please refresh and try again.
+        </p>
 
-      <HomeRoomView :decorations="house?.decorations" :room-asset="house?.baseAssetKey">
-        <template #avatar>
-          <div
-            class="border-outline bg-lavender text-ink grid aspect-square w-full place-items-center rounded-full border-2"
-            title="Your avatar"
-          >
-            <UIcon name="i-lucide-brain-circuit" class="size-3/5" />
-          </div>
-        </template>
-      </HomeRoomView>
+        <HomeRoomView
+          :decorations="house?.decorations"
+          :room-asset="house?.baseAssetKey"
+          allow-fullscreen
+        />
 
-      <BaseButton label="Decorate" to="/decorate" color="blue" icon="i-lucide-paintbrush" />
+        <BaseButton label="Decorate" to="/decorate" color="blue" icon="i-lucide-paintbrush" />
+      </div>
     </div>
   </div>
 </template>
