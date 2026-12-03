@@ -11,6 +11,7 @@ import {
   createError,
   createRouter,
   defineEventHandler,
+  getQuery,
   getRouterParam,
   readBody,
   toWebHandler,
@@ -20,6 +21,7 @@ import { friendMessages, friendships, houses, user } from '../server/db/schema'
 import { db } from '../server/utils/db'
 import {
   areFriends,
+  findUserById,
   getFriendHouse,
   getFriendsList,
   getPreselectedMessages,
@@ -45,6 +47,7 @@ vi.stubGlobal('createError', createError)
 vi.stubGlobal('defineEventHandler', defineEventHandler)
 vi.stubGlobal('getRouterParam', getRouterParam)
 vi.stubGlobal('readBody', readBody)
+vi.stubGlobal('getQuery', getQuery)
 
 // Whole seconds, because timestamps are stored at one-second resolution.
 const NOW = new Date('2026-11-30T17:00:00Z')
@@ -318,6 +321,36 @@ describe('visiting a friend’s house', () => {
   })
 })
 
+describe('finding a user by id', () => {
+  it('returns the public profile and how the two users are related', () => {
+    expect(findUserById('user-1', 'user-2')).toEqual({
+      userId: 'user-2',
+      username: 'User Two',
+      profileImage: null,
+      relationship: 'none',
+      requestId: null,
+    })
+    expect(findUserById('user-1', 'user-1').relationship).toBe('self')
+
+    const { requestId } = sendFriendRequest('user-1', 'user-2', NOW)
+    expect(findUserById('user-1', 'user-2')).toMatchObject({ relationship: 'outgoing', requestId })
+    expect(findUserById('user-2', 'user-1')).toMatchObject({ relationship: 'incoming', requestId })
+
+    respondToFriendRequest('user-2', requestId, 'accept')
+    expect(findUserById('user-1', 'user-2')).toMatchObject({
+      relationship: 'friend',
+      requestId: null,
+    })
+
+    removeFriend('user-1', 'user-2')
+    expect(findUserById('user-1', 'user-2').relationship).toBe('none')
+  })
+
+  it('returns 404 for an unknown id', () => {
+    expect(() => findUserById('user-1', 'nobody')).toThrow('User not found')
+  })
+})
+
 describe('/api/friends routes', () => {
   let request: (method: string, path: string, asUser?: string, body?: unknown) => Promise<Response>
 
@@ -335,6 +368,7 @@ describe('/api/friends routes', () => {
       .use(
         createRouter()
           .get('/api/friends', await route('friends/index.get'))
+          .get('/api/friends/search', await route('friends/search.get'))
           .post('/api/friends/request', await route('friends/request.post'))
           .post('/api/friends/respond', await route('friends/respond.post'))
           .delete('/api/friends/:friendId', await route('friends/[friendId].delete'))
@@ -360,6 +394,7 @@ describe('/api/friends routes', () => {
   it('returns 401 on every route without a signed-in user', async () => {
     const calls: Array<[string, string, unknown?]> = [
       ['GET', '/api/friends'],
+      ['GET', '/api/friends/search?userId=user-2'],
       ['POST', '/api/friends/request', { targetUserId: 'user-2' }],
       ['POST', '/api/friends/respond', { requestId: 'x', action: 'accept' }],
       ['DELETE', '/api/friends/user-2'],
@@ -458,5 +493,14 @@ describe('/api/friends routes', () => {
     expect(
       db.select().from(friendships).where(eq(friendships.requesterId, 'user-1')).all()
     ).toEqual([])
+  })
+
+  it('searches by user id', async () => {
+    const found = await request('GET', '/api/friends/search?userId=user-2', 'user-1')
+    expect(found.status).toBe(200)
+    expect(await found.json()).toMatchObject({ userId: 'user-2', relationship: 'none' })
+
+    expect((await request('GET', '/api/friends/search?userId=nobody', 'user-1')).status).toBe(404)
+    expect((await request('GET', '/api/friends/search', 'user-1')).status).toBe(400)
   })
 })

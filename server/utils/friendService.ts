@@ -77,12 +77,7 @@ export function getFriendsList(userId: string) {
 
   const profileFor = (id: string) => {
     const profile = profiles.get(id)
-    return {
-      userId: id,
-      username: profile?.name ?? '',
-      // Served by GET /api/users/:id/profile; null when no picture was uploaded.
-      profileImage: profile?.image ? `/api/users/${id}/profile` : null,
-    }
+    return publicProfile(id, profile?.name ?? '', profile?.image ?? null)
   }
 
   const friends = []
@@ -100,6 +95,58 @@ export function getFriendsList(userId: string) {
   }
 
   return { friends, incoming, outgoing }
+}
+
+function publicProfile(id: string, name: string, image: string | null) {
+  return {
+    userId: id,
+    username: name,
+    // Served by GET /api/users/:id/profile; null when no picture was uploaded.
+    profileImage: image ? `/api/users/${id}/profile` : null,
+  }
+}
+
+export type FriendRelationship = 'self' | 'friend' | 'incoming' | 'outgoing' | 'none'
+
+/**
+ * One student looked up by exact user id (the Add tab searches by id, not
+ * name), plus where the two students stand so the page can show "+ Add",
+ * "Pending…" or "Friends" without a second call.
+ */
+export function findUserById(viewerId: string, targetUserId: string) {
+  const target = db
+    .select({ id: user.id, name: user.name, image: user.image })
+    .from(user)
+    .where(eq(user.id, targetUserId))
+    .get()
+  if (!target) {
+    throw createError({ statusCode: 404, statusMessage: 'User not found' })
+  }
+
+  let relationship: FriendRelationship = 'none'
+  let requestId: string | null = null
+  if (target.id === viewerId) {
+    relationship = 'self'
+  } else {
+    const row = db
+      .select()
+      .from(friendships)
+      .where(
+        and(
+          eq(friendships.pairKey, friendshipPairKey(viewerId, target.id)),
+          eq(friendships.removed, false)
+        )
+      )
+      .get()
+    if (row?.status === 'accepted') {
+      relationship = 'friend'
+    } else if (row?.status === 'pending') {
+      relationship = row.requesterId === viewerId ? 'outgoing' : 'incoming'
+      requestId = row.id
+    }
+  }
+
+  return { ...publicProfile(target.id, target.name, target.image), relationship, requestId }
 }
 
 /** Create (or re-open) a pending request from userId to targetUserId. */

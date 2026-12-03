@@ -3,3 +3,4 @@
 // refreshNuxtData('/api/house') would silently refresh nothing.
 export const HOUSE_KEY = 'house'
 export const INVENTORY_KEY = 'decoration-inventory'
+export const FRIENDS_KEY = 'friends'
