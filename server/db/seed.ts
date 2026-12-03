@@ -148,6 +148,7 @@ const DECORATION_SEEDS = [
   { id: 'starter-plant', name: 'Sunny Plant', description: 'A cheerful plant for a cozy corner.', category: 'plant', priceCoins: 10, assetKey: 'decor/plant-sunny' },
   { id: 'starter-lamp', name: 'Reading Lamp', description: 'A warm lamp for your favorite reading spot.', category: 'lighting', priceCoins: 15, assetKey: 'decor/lamp-reading' },
   { id: 'starter-rug', name: 'Cloud Rug', description: 'A soft rug that makes any room feel welcoming.', category: 'floor', priceCoins: 20, assetKey: 'decor/rug-cloud' },
+  { id: 'starter-clock', name: 'Wall Clock', description: 'A friendly clock to keep your day on track.', category: 'wall', priceCoins: 12, assetKey: 'decor/clock-wall' },
 ] as const
 
 function seedRewardRules() {
