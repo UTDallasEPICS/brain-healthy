@@ -10,7 +10,7 @@ import { user, session, account } from './auth'
 import { submissions } from './activities'
 import { houses, userItems } from './house'
 import { coinTransactions } from './economy'
-import { friendships, inviteCodes, referrals } from './social'
+import { friendMessages, friendships, inviteCodes, referrals } from './social'
 
 export const userRelations = relations(user, ({ one, many }) => ({
   sessions: many(session),
@@ -26,6 +26,7 @@ export const userRelations = relations(user, ({ one, many }) => ({
 
   sentFriendRequests: many(friendships, { relationName: 'friendshipRequester' }),
   receivedFriendRequests: many(friendships, { relationName: 'friendshipRecipient' }),
+  sentFriendMessages: many(friendMessages),
 
   inviteCode: one(inviteCodes),
   referralsMade: many(referrals, { relationName: 'referralInviter' }),

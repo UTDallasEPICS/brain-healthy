@@ -228,6 +228,64 @@ function seedHouse(userId: string) {
     .run()
 }
 
+// Demo classmates for the seeded user, so the friends list starts with one
+// friend (with a short message history), one incoming request, and one
+// outgoing request. They have no password and cannot sign in. Only seeded
+// alongside the seeded user, so environments without SEED_USER_PASSWORD get
+// no demo accounts.
+const DEMO_FRIEND_SEEDS = [
+  { id: 'seed-friend-avery', name: 'Avery Demo', relation: 'friend' },
+  { id: 'seed-friend-jordan', name: 'Jordan Demo', relation: 'incoming' },
+  { id: 'seed-friend-riley', name: 'Riley Demo', relation: 'outgoing' },
+] as const
+
+function seedFriends(userId: string) {
+  for (const demo of DEMO_FRIEND_SEEDS) {
+    db.insert(schema.user)
+      .values({
+        id: demo.id,
+        name: demo.name,
+        email: `${demo.id}@utdallas.edu`,
+        emailVerified: true,
+      })
+      .onConflictDoNothing()
+      .run()
+    seedHouse(demo.id)
+
+    const fromDemo = demo.relation !== 'outgoing'
+    db.insert(schema.friendships)
+      .values({
+        id: `seed-friendship-${demo.id}`,
+        requesterId: fromDemo ? demo.id : userId,
+        recipientId: fromDemo ? userId : demo.id,
+        pairKey: schema.friendshipPairKey(userId, demo.id),
+        status: demo.relation === 'friend' ? 'accepted' : 'pending',
+        respondedAt: demo.relation === 'friend' ? new Date() : null,
+      })
+      .onConflictDoNothing()
+      .run()
+  }
+
+  // Template ids from shared/utils/friendMessages.ts.
+  db.insert(schema.friendMessages)
+    .values([
+      {
+        id: 'seed-message-1',
+        friendshipId: 'seed-friendship-seed-friend-avery',
+        senderId: 'seed-friend-avery',
+        templateId: 'hello',
+      },
+      {
+        id: 'seed-message-2',
+        friendshipId: 'seed-friendship-seed-friend-avery',
+        senderId: userId,
+        templateId: 'thank_you',
+      },
+    ])
+    .onConflictDoNothing()
+    .run()
+}
+
 async function seedUser() {
   const password = process.env.SEED_USER_PASSWORD
 
@@ -242,6 +300,7 @@ async function seedUser() {
 
   if (existingUser) {
     seedHouse(existingUser.id)
+    seedFriends(existingUser.id)
     console.log({ user: existingUser })
     return
   }
@@ -274,6 +333,8 @@ async function seedUser() {
 
     return created
   })
+
+  seedFriends(created!.id)
 
   console.log({ user: created })
 }

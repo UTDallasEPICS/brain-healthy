@@ -1,4 +1,4 @@
-// Friendships, invite codes, and referrals.
+// Friendships, friend messages, invite codes, and referrals.
 // Snake_case columns; see the note at the top of auth.ts.
 
 import { sqliteTable, text, integer, index, uniqueIndex, check } from 'drizzle-orm/sqlite-core'
@@ -48,6 +48,11 @@ export const friendships = sqliteTable(
       .notNull()
       .$defaultFn(() => new Date()),
     respondedAt: integer('responded_at', { mode: 'timestamp' }),
+    // Removing a friend sets this flag instead of deleting the row, so the
+    // friendship and its message history can be restored. Removed rows are
+    // ignored everywhere a friendship is checked.
+    removed: integer('removed', { mode: 'boolean' }).notNull().default(false),
+    removedAt: integer('removed_at', { mode: 'timestamp' }),
   },
   (t) => [
     uniqueIndex('friendships_pair_idx').on(t.pairKey),
@@ -57,6 +62,33 @@ export const friendships = sqliteTable(
     check('friendships_no_self_check', sql`requester_id <> recipient_id`),
     check('friendships_status_check', sql`status in ('pending', 'accepted', 'declined')`),
   ]
+)
+
+/**
+ * A pre-selected message sent between two friends. Only the template id is
+ * stored; the text lives in shared/utils/friendMessages.ts so wording can change
+ * without a migration. Messages hang off the friendship, so a removed and later
+ * restored friendship keeps its history.
+ */
+export const friendMessages = sqliteTable(
+  'friend_messages',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    friendshipId: text('friendship_id')
+      .notNull()
+      .references(() => friendships.id, { onDelete: 'cascade' }),
+    senderId: text('sender_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    templateId: text('template_id').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  // A conversation is read in order.
+  (t) => [index('friend_messages_friendship_idx').on(t.friendshipId, t.createdAt)]
 )
 
 /**
@@ -117,7 +149,7 @@ export const referrals = sqliteTable(
   ]
 )
 
-export const friendshipsRelations = relations(friendships, ({ one }) => ({
+export const friendshipsRelations = relations(friendships, ({ one, many }) => ({
   requester: one(user, {
     fields: [friendships.requesterId],
     references: [user.id],
@@ -128,6 +160,15 @@ export const friendshipsRelations = relations(friendships, ({ one }) => ({
     references: [user.id],
     relationName: 'friendshipRecipient',
   }),
+  messages: many(friendMessages),
+}))
+
+export const friendMessagesRelations = relations(friendMessages, ({ one }) => ({
+  friendship: one(friendships, {
+    fields: [friendMessages.friendshipId],
+    references: [friendships.id],
+  }),
+  sender: one(user, { fields: [friendMessages.senderId], references: [user.id] }),
 }))
 
 export const inviteCodesRelations = relations(inviteCodes, ({ one }) => ({
@@ -149,6 +190,8 @@ export const referralsRelations = relations(referrals, ({ one }) => ({
 
 export const selectFriendshipSchema = createSelectSchema(friendships)
 export const insertFriendshipSchema = createInsertSchema(friendships)
+export const selectFriendMessageSchema = createSelectSchema(friendMessages)
+export const insertFriendMessageSchema = createInsertSchema(friendMessages)
 export const selectInviteCodeSchema = createSelectSchema(inviteCodes)
 export const insertInviteCodeSchema = createInsertSchema(inviteCodes)
 export const selectReferralSchema = createSelectSchema(referrals)

@@ -50,6 +50,13 @@
       "when": 1795048604183,
       "tag": "0006_house_decoration_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796087321388,
+      "tag": "0007_friend_messages",
+      "breakpoints": true
     }
   ]
 }
