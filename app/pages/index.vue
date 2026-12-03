@@ -15,6 +15,8 @@
 
   const { data: house, error } = await useFetch<House>('/api/house', { key: HOUSE_KEY })
 
+  const { data: avatar } = await useFetch<AvatarLook>('/api/avatar', { key: AVATAR_KEY })
+
   const { setBalance } = useCoinBalance()
   watchEffect(() => {
     if (house.value) setBalance(house.value.coins)
@@ -43,7 +45,18 @@
           :decorations="house?.decorations"
           :room-asset="house?.baseAssetKey"
           allow-fullscreen
-        />
+        >
+          <template #avatar>
+            <NuxtLink v-if="avatar" to="/avatar" :aria-label="`Edit ${avatar.name}`">
+              <AvatarCharacter
+                :color="avatar.color"
+                :face="avatar.face"
+                :accessory="avatar.accessory"
+                :label="avatar.name"
+              />
+            </NuxtLink>
+          </template>
+        </HomeRoomView>
 
         <BaseButton label="Decorate" to="/decorate" color="blue" icon="i-lucide-paintbrush" />
       </div>
