@@ -20,6 +20,11 @@ export const REWARD_ACTION_CODES = [
   'SOCIAL_NUDGE',
   'VERIFIED_REFERRAL',
   'LESSON_COMPLETE',
+  // Quest tiers (see server/utils/questService.ts). Each quest points at one of
+  // these through activities.reward_rule_id, which decides what it pays.
+  'QUEST_EASY',
+  'QUEST_HARD',
+  'WELLNESS_CHALLENGE',
 ] as const
 
 export const ACTIVITY_TYPES = ['quest', 'event'] as const

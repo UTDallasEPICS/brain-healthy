@@ -14,7 +14,7 @@ import {
   getRouterParam,
   toWebHandler,
 } from 'h3'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { activities, coinTransactions, rewardRules, submissions, user } from '../server/db/schema'
 import { db } from '../server/utils/db'
 import { getCoinBalance, getCoinTransactions } from '../server/utils/coinService'
@@ -25,6 +25,7 @@ import {
   getQuestCompletionStatus,
   getQuestHistory,
   isQuestEligible,
+  weeklyChallengeId,
 } from '../server/utils/questService'
 
 vi.mock('../server/utils/db', async () => {
@@ -46,6 +47,10 @@ vi.stubGlobal('getRouterParam', getRouterParam)
 // Seeded by migration 0001.
 const QUEST_RULE = 'seed-rule-quest-complete'
 const EVENT_RULE = 'seed-rule-event-participation'
+// Seeded by migration 0010.
+const EASY_RULE = 'seed-rule-quest-easy'
+const HARD_RULE = 'seed-rule-quest-hard'
+const CHALLENGE_RULE = 'seed-rule-wellness-challenge'
 
 // Wednesday 2026-10-28, noon in Dallas (CDT, UTC-5). Whole seconds, because
 // timestamps are stored at one-second resolution.
@@ -175,6 +180,49 @@ describe('completeQuest', () => {
   })
 })
 
+describe('quest tiers', () => {
+  it('pays 5 coins for an easy quest and 15 for a hard one', () => {
+    addQuest('easy-quest', 'daily', { rewardRuleId: EASY_RULE })
+    addQuest('hard-quest', 'weekly', { rewardRuleId: HARD_RULE })
+
+    expect(completeQuest('user-1', 'easy-quest', NOW)).toMatchObject({ coinsEarned: 5, balance: 5 })
+    expect(completeQuest('user-1', 'hard-quest', NOW)).toMatchObject({
+      coinsEarned: 15,
+      balance: 20,
+    })
+  })
+
+  it("pays 20 coins for this week's challenge, once per week", () => {
+    for (const id of ['challenge-a', 'challenge-b', 'challenge-c']) {
+      addQuest(id, 'weekly', { rewardRuleId: CHALLENGE_RULE })
+    }
+    const pick = weeklyChallengeId(NOW)!
+
+    expect(completeQuest('user-1', pick, NOW)).toMatchObject({
+      periodKey: '2026-W44',
+      coinsEarned: 20,
+      balance: 20,
+    })
+    expect(getCoinTransactions('user-1')).toEqual([
+      expect.objectContaining({ amount: 20, reason: 'Weekly wellness challenge completed' }),
+    ])
+    expectError(() => completeQuest('user-1', pick, days(4)), 409, 'already completed')
+  })
+
+  it("refuses a challenge that is not this week's pick", () => {
+    for (const id of ['challenge-a', 'challenge-b', 'challenge-c']) {
+      addQuest(id, 'weekly', { rewardRuleId: CHALLENGE_RULE })
+    }
+    const other = ['challenge-a', 'challenge-b', 'challenge-c'].find(
+      (id) => id !== weeklyChallengeId(NOW)
+    )!
+
+    expectError(() => completeQuest('user-1', other, NOW), 409, "not this week's")
+    expect(submissionsFor(other)).toEqual([])
+    expect(getCoinBalance('user-1')).toBe(0)
+  })
+})
+
 describe('duplicate prevention', () => {
   it('rejects a second completion in the same period and pays nothing extra', () => {
     completeQuest('user-1', 'hydration', NOW)
@@ -284,11 +332,13 @@ describe('invalid requests', () => {
 
 describe('atomicity', () => {
   it('saves neither the completion nor the coins when the reward step fails', () => {
-    // A quest whose rule is not QUEST_COMPLETE lets that rule be deleted (the
-    // foreign key would otherwise block it), which makes the reward step throw.
-    addQuest('orphan', 'daily', { rewardRuleId: EVENT_RULE })
-    db.delete(activities).where(eq(activities.rewardRuleId, QUEST_RULE)).run()
+    // Delete the quest's own reward rule, which makes the reward step throw.
+    // The foreign key would block that, so switch it off just for the delete;
+    // beforeEach clears the orphaned quests and restores the rule.
+    addQuest('orphan', 'daily')
+    db.run(sql`PRAGMA foreign_keys = OFF`)
     db.delete(rewardRules).where(eq(rewardRules.id, QUEST_RULE)).run()
+    db.run(sql`PRAGMA foreign_keys = ON`)
 
     expectError(() => completeQuest('user-1', 'orphan', NOW), 404, 'Reward configuration not found')
 

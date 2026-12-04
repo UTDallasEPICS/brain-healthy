@@ -13,20 +13,36 @@ const quests = [
     name: 'Take a walk',
     description: 'Walk for 10 minutes.',
     frequency: 'daily',
+    difficulty: 'easy',
     rewardAmount: 5,
     contentUrl: null,
     completed: false,
     eligible: true,
+    resetsAt: '2026-10-29T05:00:00.000Z',
   },
   {
     id: 'quest-water',
     name: 'Drink water',
     description: 'Drink a glass of water.',
     frequency: 'weekly',
-    rewardAmount: 3,
+    difficulty: 'hard',
+    rewardAmount: 15,
     contentUrl: null,
     completed: true,
     eligible: false,
+    resetsAt: '2026-11-02T06:00:00.000Z',
+  },
+  {
+    id: 'challenge-5k',
+    name: 'Go the distance',
+    description: 'Walk, jog, or run a full 5K.',
+    frequency: 'weekly',
+    difficulty: 'challenge',
+    rewardAmount: 20,
+    contentUrl: null,
+    completed: false,
+    eligible: true,
+    resetsAt: '2026-11-02T06:00:00.000Z',
   },
 ]
 const lessons = [
@@ -47,7 +63,22 @@ describe('quests page', () => {
 
     expect(wrapper.text()).toContain('Take a walk')
     expect(wrapper.text()).toContain('Drink water')
-    expect(wrapper.text()).toContain('1 / 2 done')
+    expect(wrapper.text()).toContain('1 / 3 done')
+  })
+
+  it('groups quests into easy daily and hard weekly', async () => {
+    const wrapper = await mountSuspended(QuestsPage)
+
+    expect(wrapper.get('#quests-easy-heading').text()).toContain('Daily quests')
+    expect(wrapper.get('#quests-hard-heading').text()).toContain('Weekly quests')
+  })
+
+  it("shows this week's shared wellness challenge on its own card", async () => {
+    const wrapper = await mountSuspended(QuestsPage)
+    const card = wrapper.get('[data-testid="weekly-challenge"]')
+
+    expect(card.text()).toContain('Go the distance')
+    expect(card.text()).toContain('+20 coins')
   })
 
   it('shows the lessons, with the next unfinished one up next', async () => {
@@ -63,7 +94,10 @@ describe('quests page', () => {
 
   it('completing a quest updates the coin balance right away', async () => {
     const wrapper = await mountSuspended(QuestsPage)
-    const completeButton = wrapper.findAll('button').find((b) => b.text() === 'Complete')
+    const completeButton = wrapper
+      .get('[aria-labelledby="quests-easy-heading"]')
+      .findAll('button')
+      .find((b) => b.text() === 'Complete')
 
     await completeButton!.trigger('click')
     await flushPromises()

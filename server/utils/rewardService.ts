@@ -31,7 +31,12 @@ export const MAX_REWARDED_REFERRALS = 3
 /** A database handle or an open transaction. */
 export type RewardWriter = Pick<typeof db, 'select' | 'insert' | 'update'>
 
-function findRewardRule(reader: RewardWriter, activityType: RewardActivityType) {
+/**
+ * The rule an activity type pays from, or — when `ruleId` is given — that exact
+ * rule. Quests pass their own activities.reward_rule_id, which is how the easy,
+ * hard, and challenge tiers pay different amounts.
+ */
+function findRewardRule(reader: RewardWriter, activityType: RewardActivityType, ruleId?: string) {
   return reader
     .select({
       id: rewardRules.id,
@@ -39,14 +44,22 @@ function findRewardRule(reader: RewardWriter, activityType: RewardActivityType) 
       enabled: rewardRules.enabled,
     })
     .from(rewardRules)
-    .where(eq(rewardRules.actionCode, ACTION_CODE_BY_ACTIVITY[activityType]))
+    .where(
+      ruleId
+        ? eq(rewardRules.id, ruleId)
+        : eq(rewardRules.actionCode, ACTION_CODE_BY_ACTIVITY[activityType])
+    )
     .get()
 }
 
 // Missing (404) and switched off (409) are different problems for a caller: the
 // first is a seeding/config bug, the second is a deliberate admin decision.
-function requireEnabledRule(reader: RewardWriter, activityType: RewardActivityType) {
-  const rule = findRewardRule(reader, activityType)
+function requireEnabledRule(
+  reader: RewardWriter,
+  activityType: RewardActivityType,
+  ruleId?: string
+) {
+  const rule = findRewardRule(reader, activityType, ruleId)
   if (!rule) {
     throw createError({ statusCode: 404, statusMessage: 'Reward configuration not found' })
   }
@@ -148,10 +161,16 @@ export function grantActivityReward(
   {
     writer,
     skipIfDisabled = false,
+    ruleId,
+    reason,
   }: {
     writer?: RewardWriter
     /** Return `{ awarded: false }` for a switched-off reward instead of throwing 409. */
     skipIfDisabled?: boolean
+    /** Pay from this reward rule instead of the activity type's default one. */
+    ruleId?: string
+    /** Overrides the default reason shown in the user's coin history. */
+    reason?: string
   } = {}
 ): { awarded: boolean; amount: number } {
   if (!referenceId.trim()) {
@@ -159,11 +178,11 @@ export function grantActivityReward(
   }
 
   const grant = (tx: RewardWriter) => {
-    if (skipIfDisabled && findRewardRule(tx, activityType)?.enabled === false) {
+    if (skipIfDisabled && findRewardRule(tx, activityType, ruleId)?.enabled === false) {
       return { awarded: false, amount: 0 }
     }
 
-    const rule = requireEnabledRule(tx, activityType)
+    const rule = requireEnabledRule(tx, activityType, ruleId)
 
     if (activityType === 'verified_friend_referral' && !qualifyReferral(tx, userId, referenceId)) {
       return { awarded: false, amount: 0 }
@@ -172,7 +191,7 @@ export function grantActivityReward(
     const awarded = awardCoins(
       userId,
       rule.coinAmount,
-      REWARD_REASON_BY_ACTIVITY[activityType],
+      reason ?? REWARD_REASON_BY_ACTIVITY[activityType],
       `reward:${activityType}:${referenceId}`,
       {
         transactionType:

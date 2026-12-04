@@ -19,10 +19,12 @@ import {
 import { eq } from 'drizzle-orm'
 import { friendMessages, friendships, houses, user } from '../server/db/schema'
 import { db } from '../server/utils/db'
+import { DEFAULT_AVATAR } from '../shared/utils/avatarOptions'
 import {
   areFriends,
   findUserById,
   getFriendHouse,
+  getFriendSuggestions,
   getFriendsList,
   getPreselectedMessages,
   removeFriend,
@@ -162,7 +164,9 @@ describe('friend requests', () => {
           userId: 'user-2',
           username: 'User Two',
           profileImage: null,
+          avatar: DEFAULT_AVATAR,
           since: NOW,
+          unreadCount: 0,
         },
       ],
       incoming: [],
@@ -273,6 +277,26 @@ describe('pre-selected messages', () => {
     ])
   })
 
+  it('counts unread messages until the recipient opens the conversation', () => {
+    befriend()
+    sendPreselectedMessage('user-1', 'user-2', 'hello', NOW)
+    sendPreselectedMessage('user-1', 'user-2', 'thank_you', NOW)
+
+    // Your own messages are never unread for you.
+    expect(getFriendsList('user-1').friends[0]!.unreadCount).toBe(0)
+    expect(getFriendsList('user-2').friends[0]!.unreadCount).toBe(2)
+
+    // The sender re-reading the conversation does not clear it for the recipient.
+    getPreselectedMessages('user-1', 'user-2', NOW)
+    expect(getFriendsList('user-2').friends[0]!.unreadCount).toBe(2)
+
+    getPreselectedMessages('user-2', 'user-1', NOW)
+    expect(getFriendsList('user-2').friends[0]!.unreadCount).toBe(0)
+
+    sendPreselectedMessage('user-1', 'user-2', 'hello', NOW)
+    expect(getFriendsList('user-2').friends[0]!.unreadCount).toBe(1)
+  })
+
   it('rejects templates that are not on the approved list', () => {
     befriend()
 
@@ -351,6 +375,66 @@ describe('finding a user by id', () => {
   })
 })
 
+describe('people you can add', () => {
+  const ids = (viewer = 'user-1') => getFriendSuggestions(viewer).map((s) => s.userId)
+
+  it('lists the other students with their relationship, but not the viewer', () => {
+    expect(getFriendSuggestions('user-1')).toEqual(
+      expect.arrayContaining([
+        {
+          userId: 'user-2',
+          username: 'User Two',
+          profileImage: null,
+          relationship: 'none',
+          requestId: null,
+        },
+        expect.objectContaining({ userId: 'user-3', relationship: 'none' }),
+      ])
+    )
+    expect(ids()).not.toContain('user-1')
+  })
+
+  it('keeps pending requests in the list, and drops current friends', () => {
+    const { requestId } = sendFriendRequest('user-1', 'user-2', NOW)
+    expect(getFriendSuggestions('user-1').find((s) => s.userId === 'user-2')).toMatchObject({
+      relationship: 'outgoing',
+      requestId,
+    })
+    expect(getFriendSuggestions('user-2').find((s) => s.userId === 'user-1')).toMatchObject({
+      relationship: 'incoming',
+    })
+
+    respondToFriendRequest('user-2', requestId, 'accept', NOW)
+    expect(ids()).toEqual(['user-3'])
+
+    // A removed friend can be added again.
+    removeFriend('user-1', 'user-2')
+    expect(ids()).toContain('user-2')
+  })
+
+  it('leaves out banned students', () => {
+    db.update(user).set({ banned: true }).where(eq(user.id, 'user-3')).run()
+    expect(ids()).toEqual(['user-2'])
+  })
+
+  it('shows at most 10, newest sign-ups first', () => {
+    db.insert(user)
+      .values(
+        Array.from({ length: 12 }, (_, i) => ({
+          id: `extra-${i}`,
+          name: `Extra ${i}`,
+          email: `extra-${i}@utdallas.edu`,
+          createdAt: new Date(NOW.getTime() + (i + 1) * 60_000),
+        }))
+      )
+      .run()
+
+    const list = ids()
+    expect(list).toHaveLength(10)
+    expect(list[0]).toBe('extra-11')
+  })
+})
+
 describe('/api/friends routes', () => {
   let request: (method: string, path: string, asUser?: string, body?: unknown) => Promise<Response>
 
@@ -369,6 +453,7 @@ describe('/api/friends routes', () => {
         createRouter()
           .get('/api/friends', await route('friends/index.get'))
           .get('/api/friends/search', await route('friends/search.get'))
+          .get('/api/friends/suggestions', await route('friends/suggestions.get'))
           .post('/api/friends/request', await route('friends/request.post'))
           .post('/api/friends/respond', await route('friends/respond.post'))
           .delete('/api/friends/:friendId', await route('friends/[friendId].delete'))
@@ -395,6 +480,7 @@ describe('/api/friends routes', () => {
     const calls: Array<[string, string, unknown?]> = [
       ['GET', '/api/friends'],
       ['GET', '/api/friends/search?userId=user-2'],
+      ['GET', '/api/friends/suggestions'],
       ['POST', '/api/friends/request', { targetUserId: 'user-2' }],
       ['POST', '/api/friends/respond', { requestId: 'x', action: 'accept' }],
       ['DELETE', '/api/friends/user-2'],

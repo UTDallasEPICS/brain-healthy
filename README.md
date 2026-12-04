@@ -90,6 +90,10 @@ Accounts use an email and password, and only `@utdallas.edu` addresses can sign 
 - **Option B: Use the seeded user**
   Set `SEED_USER_PASSWORD` in `.env`, run `pnpm db:seed`, then log in as
   `seeded-user@utdallas.edu` with that password.
+  The seed also creates `seeded-admin@utdallas.edu` (same password, 1000 coins,
+  role `admin`). The two accounts are not friends, so you can test sending and
+  accepting a friend request between them: copy one account's user ID from the
+  header menu and search for it from the other account's Friends → Add tab.
 
 **JWTs for API clients:** the app itself uses a session cookie. Any other client can get a
 short-lived (15 min) JWT from `GET /api/auth/token` while signed in, and call the API with
@@ -103,12 +107,15 @@ short-lived (15 min) JWT from `GET /api/auth/token` while signed in, and call th
 - `drizzle/`: Generated migrations.
 - `public/`: Static assets.
 - `tests/`: Automated tests (Vitest).
-- `docs/`: Topic guides (see [Documentation](#documentation)).
+- `docs/`: Project documentation (see [Documentation](#documentation)).
 
 ## Documentation
 
-Topic guides live in the [`docs/`](docs/) directory:
+All project documentation (other than this README) lives in the [`docs/`](docs/) directory:
 
+- [`docs/requirements.md`](docs/requirements.md) — REQ-F / REQ-NF requirements matrix.
+- [`docs/implementation-plan.md`](docs/implementation-plan.md) — How the database schema refactor lands on the codebase, and the build plan.
+- [`docs/adr/`](docs/adr/) — Architecture decision records.
 - [`docs/testing.md`](docs/testing.md) — Vitest testing guide (from-zero, for beginners).
 - [`docs/better_auth.md`](docs/better_auth.md) — Better Auth setup and usage.
 - [`docs/file_upload_and_serve.md`](docs/file_upload_and_serve.md) — Uploading and serving files.

@@ -23,7 +23,7 @@ proposed one, and every existing file the change touches. Sections 4 onward are 
 | Pages        | `app/pages/auth.vue`, `app/pages/index.vue` | OTP login form; a "dashboard" that is really a user list + avatar upload. Template demo code.                               |
 | Migrations   | `drizzle/0000_classy_bloodstorm.sql`        | One applied migration. `dev.db` exists locally and is gitignored.                                                           |
 | Tests        | `vitest.config.ts`, `tests/nuxt/`           | Nuxt-environment component tests only. `include` is `tests/nuxt/**/*.test.ts`.                                              |
-| Requirements | `requirements.md`                           | Team tracks a REQ-F / REQ-NF matrix. New work is expected to append rows.                                                   |
+| Requirements | `docs/requirements.md`                           | Team tracks a REQ-F / REQ-NF matrix. New work is expected to append rows.                                                   |
 
 **Bottom line:** everything below table 4 of the proposal is net-new. Tables 1–4 already exist
 and should not be redesigned — only extended.
@@ -172,7 +172,7 @@ application code — and therefore need tests rather than constraints:
 | `.env.example` / `.env`                | `UPLOAD_STORAGE_PATH=public/images`                         | → a non-public path (§8)                                                                  | **Yes** — existing avatars won't resolve at the old path |
 | `.gitignore`                           | ignores `/dev.db`                                           | `+ /dev.db-wal`, `+ /dev.db-shm` (created by WAL mode)                                    | No                                                       |
 | `README.md`                            | "Login requires an email that already exists"               | Rewrite for self-sign-up                                                                  | No                                                       |
-| `requirements.md`                      | 14 REQ rows                                                 | `+` 10 rows (§13); REQ-F-06's wording needs revisiting given 3.3                          | No                                                       |
+| `docs/requirements.md`                      | 14 REQ rows                                                 | `+` 10 rows (§13); REQ-F-06's wording needs revisiting given 3.3                          | No                                                       |
 
 ### 3.2 The four things that actually break
 
@@ -750,7 +750,7 @@ parallel across team members.
 
 ---
 
-## 13. Requirements to append to `requirements.md`
+## 13. Requirements to append to `docs/requirements.md`
 
 Following the existing matrix format, mapped to GitHub issues rather than source files (per that
 file's own instruction for project-specific requirements):

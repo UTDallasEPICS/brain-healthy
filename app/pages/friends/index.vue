@@ -6,7 +6,7 @@
     profileImage: string | null
   }
   interface FriendsList {
-    friends: (Profile & { friendshipId: string })[]
+    friends: (Profile & { friendshipId: string; avatar: AvatarLook; unreadCount: number })[]
     incoming: (Profile & { requestId: string })[]
     outgoing: (Profile & { requestId: string })[]
   }
@@ -30,6 +30,13 @@
   const activeTab = ref<TabId>('friends')
 
   const incomingCount = computed(() => list.value?.incoming.length ?? 0)
+  const unreadCount = computed(
+    () => list.value?.friends.reduce((total, friend) => total + friend.unreadCount, 0) ?? 0
+  )
+  const badges = computed<Partial<Record<TabId, { count: number; label: string }>>>(() => ({
+    friends: { count: unreadCount.value, label: `${unreadCount.value} new messages` },
+    requests: { count: incomingCount.value, label: `${incomingCount.value} new requests` },
+  }))
 
   const responding = ref<string | null>(null)
   const notice = ref<{ text: string; error: boolean } | null>(null)
@@ -37,10 +44,17 @@
   const messageOpen = ref(false)
   const messageFriend = ref<Profile | null>(null)
 
-  function openMessages(friend: Profile) {
+  function openMessages(friend: Profile & { unreadCount: number }) {
     messageFriend.value = friend
     messageOpen.value = true
+    // Opening the conversation marks it read on the server; clear the dot now.
+    friend.unreadCount = 0
   }
+  // Re-sync the list (and the nav's notification dot, which shares it) once the
+  // conversation closes, in case the server's view differs.
+  watch(messageOpen, (isOpen) => {
+    if (!isOpen) refresh()
+  })
 
   function errorText(cause: unknown) {
     const failure = cause as { data?: { statusMessage?: string }; message?: string }
@@ -88,11 +102,11 @@
       >
         {{ tab.label }}
         <span
-          v-if="tab.id === 'requests' && incomingCount"
+          v-if="badges[tab.id]?.count"
           class="border-outline bg-blush text-ink absolute -top-2 -right-2 grid size-6 place-items-center rounded-full border-2 text-xs"
-          :aria-label="`${incomingCount} new requests`"
+          :aria-label="badges[tab.id]!.label"
         >
-          {{ incomingCount }}
+          {{ badges[tab.id]!.count }}
         </span>
       </button>
     </div>
@@ -124,17 +138,32 @@
       </BaseCard>
       <ul v-else class="space-y-3">
         <li v-for="friend in list.friends" :key="friend.userId">
-          <FriendsFriendCard :username="friend.username" :profile-image="friend.profileImage">
-            <BaseButton
-              color="blue"
-              icon="i-lucide-mail"
-              :aria-label="`Message ${friend.username}`"
-              @click="openMessages(friend)"
-            />
+          <FriendsFriendCard
+            :username="friend.username"
+            :profile-image="friend.profileImage"
+            :avatar="friend.avatar"
+          >
+            <span class="relative inline-flex">
+              <BaseButton
+                color="blue"
+                icon="i-lucide-mail"
+                :aria-label="
+                  friend.unreadCount
+                    ? `Message ${friend.avatar.name || friend.username}, ${friend.unreadCount} new`
+                    : `Message ${friend.avatar.name || friend.username}`
+                "
+                @click="openMessages(friend)"
+              />
+              <span
+                v-if="friend.unreadCount"
+                data-testid="unread-dot"
+                class="border-outline pointer-events-none absolute -top-1 -left-1 size-3.5 rounded-full border-2 bg-red-500"
+              />
+            </span>
             <BaseButton
               color="yellow"
               icon="i-lucide-house"
-              :aria-label="`Visit ${friend.username}'s house`"
+              :aria-label="`Visit ${friend.avatar.name || friend.username}'s house`"
               :to="`/friends/${friend.userId}/house`"
             />
           </FriendsFriendCard>
