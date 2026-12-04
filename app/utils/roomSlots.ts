@@ -80,3 +80,31 @@ export function decorationTransform(rotation: number | null) {
   if (turn % 90 !== 0) return `translate(-50%, -50%) rotate(${turn}deg)`
   return turn === 90 || turn === 270 ? 'translate(-50%, -50%) scaleX(-1)' : 'translate(-50%, -50%)'
 }
+
+/** Stands in for the avatar wherever the room editor tracks item ids. */
+export const AVATAR_ID = 'avatar'
+
+/** Where the avatar stood before it could be moved: the middle of the floor. */
+export const AVATAR_HOME_POINT: Point = { x: 50, y: 74 }
+
+/**
+ * The floor slot the avatar stands on. That is its saved spot while that spot
+ * is a free floor slot; otherwise (never moved, or a decoration got there
+ * first) the open floor slot nearest its saved spot or the middle of the room.
+ * Undefined only when every floor slot is taken.
+ */
+export function avatarSlot(
+  position: Point | null | undefined,
+  takenSlotIds: string[]
+): RoomSlot | undefined {
+  const saved = position ? slotAt(position.x, position.y) : undefined
+  if (saved?.kind === 'floor' && !takenSlotIds.includes(saved.id)) return saved
+  return nearestOpenSlot(position ?? AVATAR_HOME_POINT, 'floor', takenSlotIds)
+}
+
+/** Slot ids taken by placed decorations. */
+export function decorationSlotIds(items: { positionX: number | null; positionY: number | null }[]) {
+  return items
+    .map((item) => slotAt(item.positionX, item.positionY)?.id)
+    .filter((id): id is string => Boolean(id))
+}

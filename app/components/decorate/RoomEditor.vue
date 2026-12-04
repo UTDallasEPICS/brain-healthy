@@ -14,6 +14,8 @@
     selectedId: string | null
     targetKind: SlotKind | null
     highlightSlotId?: string
+    avatar?: AvatarLook | null
+    avatarPosition?: Point | null
   }>()
 
   const emit = defineEmits<{
@@ -26,11 +28,17 @@
   const drag = ref<{ id: string; kind: SlotKind; startX: number; startY: number; moved: boolean }>()
   const dragSlot = ref<RoomSlot>()
 
+  // The floor slot the avatar stands on. Decorations can't be placed there.
+  const currentAvatarSlot = computed(() =>
+    avatarSlot(props.avatarPosition, decorationSlotIds(props.decorations))
+  )
+
+  /** Slots already in use, leaving out the item (or AVATAR_ID) being moved. */
   function takenSlotIds(exceptId?: string) {
-    return props.decorations
-      .filter((item) => item.id !== exceptId)
-      .map((item) => slotAt(item.positionX, item.positionY)?.id)
-      .filter((id): id is string => Boolean(id))
+    const taken = decorationSlotIds(props.decorations.filter((item) => item.id !== exceptId))
+    const avatarSlotId = currentAvatarSlot.value?.id
+    if (avatarSlotId && exceptId !== AVATAR_ID) taken.push(avatarSlotId)
+    return taken
   }
 
   function pointToRoom(clientX: number, clientY: number): Point | null {
@@ -48,10 +56,10 @@
 
   defineExpose({ slotForPoint })
 
-  function onItemPointerDown(item: EditorItem, event: PointerEvent) {
+  function onItemPointerDown(id: string, kind: SlotKind, event: PointerEvent) {
     drag.value = {
-      id: item.id,
-      kind: slotKindFor(item.category),
+      id,
+      kind,
       startX: event.clientX,
       startY: event.clientY,
       moved: false,
@@ -86,6 +94,13 @@
     )
   )
 
+  // Where to draw the avatar: the slot it's being dragged to, else where it stands.
+  const shownAvatarPosition = computed<Point>(() =>
+    drag.value?.moved && drag.value.id === AVATAR_ID && dragSlot.value
+      ? dragSlot.value
+      : (currentAvatarSlot.value ?? AVATAR_HOME_POINT)
+  )
+
   const markerKind = computed(() => (drag.value?.moved ? drag.value.kind : props.targetKind))
 
   const openSlots = computed(() => {
@@ -105,7 +120,27 @@
 
 <template>
   <div ref="roomEl" class="relative select-none">
-    <HomeRoomView :decorations="shownDecorations">
+    <HomeRoomView :decorations="shownDecorations" :avatar-position="shownAvatarPosition">
+      <template v-if="avatar" #avatar>
+        <button
+          type="button"
+          :aria-label="`Select ${avatar.name}`"
+          :aria-pressed="selectedId === AVATAR_ID"
+          class="block w-full cursor-grab touch-none rounded-xl"
+          :class="selectedId === AVATAR_ID ? 'ring-grape ring-4' : ''"
+          @pointerdown="onItemPointerDown(AVATAR_ID, 'floor', $event)"
+          @pointermove="onItemPointerMove"
+          @pointerup="onItemPointerUp"
+          @pointercancel="onItemPointerUp"
+        >
+          <AvatarCharacter
+            :color="avatar.color"
+            :face="avatar.face"
+            :accessory="avatar.accessory"
+            :label="avatar.name"
+          />
+        </button>
+      </template>
       <button
         v-for="slot in openSlots"
         :key="slot.id"
@@ -130,7 +165,7 @@
         class="absolute aspect-square w-[15%] -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none rounded-xl"
         :class="selectedId === item.id ? 'ring-grape ring-4' : ''"
         :style="{ left: `${item.positionX ?? 50}%`, top: `${item.positionY ?? 50}%` }"
-        @pointerdown="onItemPointerDown(item, $event)"
+        @pointerdown="onItemPointerDown(item.id, slotKindFor(item.category), $event)"
         @pointermove="onItemPointerMove"
         @pointerup="onItemPointerUp"
         @pointercancel="onItemPointerUp"

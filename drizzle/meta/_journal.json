@@ -64,6 +64,13 @@
       "when": 1796333035203,
       "tag": "0008_avatars",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796356410650,
+      "tag": "0009_house_avatar_position",
+      "breakpoints": true
     }
   ]
 }

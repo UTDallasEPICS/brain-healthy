@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { avatars } from '../db/schema'
+import { avatars, houses } from '../db/schema'
 import {
   AVATAR_ACCESSORIES,
   AVATAR_COLORS,
@@ -9,6 +9,7 @@ import {
   type AvatarLook,
 } from '../../shared/utils/avatarOptions'
 import { db } from './db'
+import { ensureHouse, getPlacedDecorations, sameSpot } from './decorationService'
 
 /** The student's saved avatar, or the default look if they never saved one. */
 export function getAvatar(userId: string): AvatarLook {
@@ -50,4 +51,37 @@ export function saveAvatar(userId: string, input: Record<string, unknown>, now =
     .run()
 
   return look
+}
+
+/**
+ * Move the student's avatar to a spot in their room. The spot is a room
+ * percentage like a decoration's position, and must not already hold a
+ * placed decoration.
+ */
+export function saveAvatarPosition(userId: string, input: Record<string, unknown>) {
+  for (const key of ['positionX', 'positionY'] as const) {
+    const value = input[key]
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) {
+      throw createError({ statusCode: 400, statusMessage: `${key} must be between 0 and 100` })
+    }
+  }
+  const spot = { x: input.positionX as number, y: input.positionY as number }
+
+  return db.transaction(
+    (tx) => {
+      const house = ensureHouse(userId, tx)
+      const blocked = getPlacedDecorations(userId, house.id).some((item) =>
+        sameSpot({ x: item.positionX, y: item.positionY }, spot)
+      )
+      if (blocked) {
+        throw createError({ statusCode: 409, statusMessage: 'Something is already there' })
+      }
+      tx.update(houses)
+        .set({ avatarPositionX: spot.x, avatarPositionY: spot.y })
+        .where(eq(houses.id, house.id))
+        .run()
+      return { avatarPosition: spot }
+    },
+    { behavior: 'immediate' }
+  )
 }

@@ -11,6 +11,7 @@
       positionY: number | null
       rotation: number | null
     }[]
+    avatarPosition: { x: number; y: number } | null
   }
 
   const { data: house, error } = await useFetch<House>('/api/house', { key: HOUSE_KEY })
@@ -44,6 +45,7 @@
         <HomeRoomView
           :decorations="house?.decorations"
           :room-asset="house?.baseAssetKey"
+          :avatar-position="house?.avatarPosition"
           allow-fullscreen
         >
           <template #avatar>

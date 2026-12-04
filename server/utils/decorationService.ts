@@ -34,7 +34,13 @@ export const DEFAULT_HOUSE_ASSET_KEY = 'decor/cozy-room'
 export function ensureHouse(userId: string, writer: HouseWriter = db) {
   const find = () =>
     writer
-      .select({ id: houses.id, name: houses.name, baseAssetKey: houses.baseAssetKey })
+      .select({
+        id: houses.id,
+        name: houses.name,
+        baseAssetKey: houses.baseAssetKey,
+        avatarPositionX: houses.avatarPositionX,
+        avatarPositionY: houses.avatarPositionY,
+      })
       .from(houses)
       .where(eq(houses.userId, userId))
       .get()
@@ -83,7 +89,28 @@ export function getHouse(userId: string) {
         .run()
     }
   })
-  return { ...house, coins: getCoinBalance(userId), decorations: placed }
+  const { avatarPositionX, avatarPositionY, ...rest } = house
+  return {
+    ...rest,
+    coins: getCoinBalance(userId),
+    decorations: placed,
+    avatarPosition:
+      avatarPositionX === null || avatarPositionY === null
+        ? null
+        : { x: avatarPositionX, y: avatarPositionY },
+  }
+}
+
+/**
+ * Whether two room positions land on the same spot. Matches slotAt in
+ * app/utils/roomSlots.ts, which treats anything within 1% as the same slot.
+ */
+export function sameSpot(
+  a: { x: number | null; y: number | null },
+  b: { x: number | null; y: number | null }
+) {
+  if (a.x === null || a.y === null || b.x === null || b.y === null) return false
+  return Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1
 }
 
 function defaultSpot(index: number) {
@@ -172,10 +199,19 @@ export function updateEquippedDecoration(
         .from(userItems)
         .where(eq(userItems.id, decorationId))
         .get()
-      const fill =
+      const fill: { positionX?: number; positionY?: number } =
         equipped && (current?.x == null || current?.y == null)
           ? { positionX: spot.x, positionY: spot.y }
           : {}
+      // The avatar stands on one floor spot, and nothing may be placed on it.
+      const target = {
+        x: placement?.positionX ?? fill.positionX ?? current?.x ?? null,
+        y: placement?.positionY ?? fill.positionY ?? current?.y ?? null,
+      }
+      const avatarSpot = { x: house.avatarPositionX, y: house.avatarPositionY }
+      if (equipped && sameSpot(target, avatarSpot)) {
+        throw createError({ statusCode: 409, statusMessage: 'Your avatar is standing there' })
+      }
       tx.update(userItems)
         .set({ placedHouseId: equipped ? house.id : null, ...fill, ...placement })
         .where(and(eq(userItems.id, decorationId), eq(userItems.userId, userId)))

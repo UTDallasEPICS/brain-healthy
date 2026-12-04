@@ -1,5 +1,6 @@
 <script setup lang="ts">
-  defineProps<{ hasSelection: boolean; moving: boolean }>()
+  // moveOnly: the selection can be moved but not rotated or put away (the avatar).
+  defineProps<{ hasSelection: boolean; moving: boolean; moveOnly?: boolean }>()
 
   defineEmits<{ rotate: []; move: []; putAway: []; done: [] }>()
 
@@ -15,7 +16,7 @@
       type="button"
       aria-label="Rotate"
       title="Rotate"
-      :disabled="!hasSelection"
+      :disabled="!hasSelection || moveOnly"
       :class="[button, 'bg-grape']"
       @click="$emit('rotate')"
     >
@@ -36,7 +37,7 @@
       type="button"
       aria-label="Put away"
       title="Put away"
-      :disabled="!hasSelection"
+      :disabled="!hasSelection || moveOnly"
       :class="[button, 'bg-blush']"
       @click="$emit('putAway')"
     >
