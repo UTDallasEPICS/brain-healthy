@@ -156,6 +156,32 @@ describe('grantActivityReward', () => {
 
     expect(getCoinBalance('user-1')).toBe(0)
   })
+
+  it('pays from a specific rule, with a custom reason, when one is given', () => {
+    db.insert(rewardRules)
+      .values({ id: 'hard-rule', actionCode: 'QUEST_HARD', coinAmount: 15, enabled: true })
+      .run()
+
+    expect(
+      grantActivityReward('user-1', 'individual_quest_completion', 'quest-1', {
+        ruleId: 'hard-rule',
+        reason: 'Hard quest completed',
+      })
+    ).toEqual({ awarded: true, amount: 15 })
+    expect(db.select().from(coinTransactions).get()).toMatchObject({
+      amount: 15,
+      rewardRuleId: 'hard-rule',
+      reason: 'Hard quest completed',
+    })
+  })
+
+  it('404s for a rule id that does not exist', () => {
+    expect(() =>
+      grantActivityReward('user-1', 'individual_quest_completion', 'quest-1', {
+        ruleId: 'missing-rule',
+      })
+    ).toThrow('Reward configuration not found')
+  })
 })
 
 describe('referral rewards', () => {

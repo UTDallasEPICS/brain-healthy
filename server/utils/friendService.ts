@@ -1,5 +1,6 @@
-import { and, asc, eq, inArray, or, sql } from 'drizzle-orm'
-import { friendMessages, friendshipPairKey, friendships, user } from '../db/schema'
+import { and, asc, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm'
+import { avatars, friendMessages, friendshipPairKey, friendships, user } from '../db/schema'
+import { DEFAULT_AVATAR, type AvatarLook } from '../../shared/utils/avatarOptions'
 import { getFriendMessageTemplate } from '../../shared/utils/friendMessages'
 import { db } from './db'
 import { getPublicHouse } from './houseService'
@@ -46,6 +47,7 @@ export function areFriends(userId: string, friendId: string): boolean {
 /**
  * Accepted friends plus pending requests in both directions, each with the
  * other student's public profile. Declined and removed rows are left out.
+ * Each friend carries `unreadCount`: their messages not yet opened.
  */
 export function getFriendsList(userId: string) {
   const rows = db
@@ -80,13 +82,58 @@ export function getFriendsList(userId: string) {
     return publicProfile(id, profile?.name ?? '', profile?.image ?? null)
   }
 
+  // Accepted friends show their avatar in the list; students who never saved
+  // one get the default look, as on GET /api/avatar.
+  const friendIds = rows
+    .filter((row) => row.status === 'accepted')
+    .map((row) => (row.requesterId === userId ? row.recipientId : row.requesterId))
+  const looks = new Map<string, AvatarLook>(
+    friendIds.length === 0
+      ? []
+      : db
+          .select()
+          .from(avatars)
+          .where(inArray(avatars.userId, friendIds))
+          .all()
+          .map((row) => [
+            row.userId,
+            { name: row.name, color: row.color, face: row.face, accessory: row.accessory },
+          ])
+  )
+
+  // Messages from each friend that this student has not opened yet.
+  const friendshipIds = rows.filter((row) => row.status === 'accepted').map((row) => row.id)
+  const unread = new Map<string, number>(
+    friendshipIds.length === 0
+      ? []
+      : db
+          .select({ friendshipId: friendMessages.friendshipId, count: sql<number>`count(*)` })
+          .from(friendMessages)
+          .where(
+            and(
+              inArray(friendMessages.friendshipId, friendshipIds),
+              ne(friendMessages.senderId, userId),
+              isNull(friendMessages.readAt)
+            )
+          )
+          .groupBy(friendMessages.friendshipId)
+          .all()
+          .map((row) => [row.friendshipId, row.count])
+  )
+
   const friends = []
   const incoming = []
   const outgoing = []
   for (const row of rows) {
     const otherId = row.requesterId === userId ? row.recipientId : row.requesterId
     if (row.status === 'accepted') {
-      friends.push({ friendshipId: row.id, ...profileFor(otherId), since: row.respondedAt })
+      friends.push({
+        friendshipId: row.id,
+        ...profileFor(otherId),
+        avatar: looks.get(otherId) ?? { ...DEFAULT_AVATAR },
+        since: row.respondedAt,
+        unreadCount: unread.get(row.id) ?? 0,
+      })
     } else if (row.recipientId === userId) {
       incoming.push({ requestId: row.id, ...profileFor(otherId), sentAt: row.createdAt })
     } else {
@@ -108,6 +155,87 @@ function publicProfile(id: string, name: string, image: string | null) {
 
 export type FriendRelationship = 'self' | 'friend' | 'incoming' | 'outgoing' | 'none'
 
+/** How the viewer stands with the other student of this (not-removed) friendships row. */
+function relationshipOf(
+  viewerId: string,
+  row: { id: string; status: string; requesterId: string } | undefined
+): { relationship: FriendRelationship; requestId: string | null } {
+  if (row?.status === 'accepted') {
+    return { relationship: 'friend', requestId: null }
+  }
+  if (row?.status === 'pending') {
+    return {
+      relationship: row.requesterId === viewerId ? 'outgoing' : 'incoming',
+      requestId: row.id,
+    }
+  }
+  return { relationship: 'none', requestId: null }
+}
+
+export const MAX_FRIEND_SUGGESTIONS = 10
+
+/**
+ * Up to MAX_FRIEND_SUGGESTIONS other students for the Add tab, newest
+ * sign-ups first, so classmates can be added without swapping ids. Leaves out
+ * the viewer, current friends, and banned accounts; pending requests stay in
+ * the list with their status, so "+ Add" is never offered twice.
+ */
+export function getFriendSuggestions(viewerId: string, limit = MAX_FRIEND_SUGGESTIONS) {
+  const isActiveFriend = db
+    .select({ id: friendships.id })
+    .from(friendships)
+    .where(
+      and(
+        eq(friendships.status, 'accepted'),
+        eq(friendships.removed, false),
+        or(
+          and(eq(friendships.requesterId, viewerId), eq(friendships.recipientId, user.id)),
+          and(eq(friendships.requesterId, user.id), eq(friendships.recipientId, viewerId))
+        )
+      )
+    )
+
+  const candidates = db
+    .select({ id: user.id, name: user.name, image: user.image })
+    .from(user)
+    .where(
+      and(
+        ne(user.id, viewerId),
+        or(isNull(user.banned), eq(user.banned, false)),
+        notExists(isActiveFriend)
+      )
+    )
+    .orderBy(desc(user.createdAt), asc(user.name))
+    .limit(Math.min(Math.max(limit, 1), MAX_FRIEND_SUGGESTIONS))
+    .all()
+
+  if (candidates.length === 0) {
+    return []
+  }
+
+  const rows = new Map(
+    db
+      .select()
+      .from(friendships)
+      .where(
+        and(
+          inArray(
+            friendships.pairKey,
+            candidates.map((c) => friendshipPairKey(viewerId, c.id))
+          ),
+          eq(friendships.removed, false)
+        )
+      )
+      .all()
+      .map((row) => [row.pairKey, row])
+  )
+
+  return candidates.map((c) => ({
+    ...publicProfile(c.id, c.name, c.image),
+    ...relationshipOf(viewerId, rows.get(friendshipPairKey(viewerId, c.id))),
+  }))
+}
+
 /**
  * One student looked up by exact user id (the Add tab searches by id, not
  * name), plus where the two students stand so the page can show "+ Add",
@@ -123,30 +251,35 @@ export function findUserById(viewerId: string, targetUserId: string) {
     throw createError({ statusCode: 404, statusMessage: 'User not found' })
   }
 
-  let relationship: FriendRelationship = 'none'
-  let requestId: string | null = null
-  if (target.id === viewerId) {
-    relationship = 'self'
-  } else {
-    const row = db
-      .select()
-      .from(friendships)
-      .where(
-        and(
-          eq(friendships.pairKey, friendshipPairKey(viewerId, target.id)),
-          eq(friendships.removed, false)
+  const status =
+    target.id === viewerId
+      ? { relationship: 'self' as FriendRelationship, requestId: null }
+      : relationshipOf(
+          viewerId,
+          db
+            .select()
+            .from(friendships)
+            .where(
+              and(
+                eq(friendships.pairKey, friendshipPairKey(viewerId, target.id)),
+                eq(friendships.removed, false)
+              )
+            )
+            .get()
         )
-      )
-      .get()
-    if (row?.status === 'accepted') {
-      relationship = 'friend'
-    } else if (row?.status === 'pending') {
-      relationship = row.requesterId === viewerId ? 'outgoing' : 'incoming'
-      requestId = row.id
-    }
-  }
 
-  return { ...publicProfile(target.id, target.name, target.image), relationship, requestId }
+  const profile = { ...publicProfile(target.id, target.name, target.image), ...status }
+
+  // Yourself and accepted friends are shown by avatar, as in the friends list;
+  // anyone else only by profile picture and account name.
+  if (status.relationship !== 'self' && status.relationship !== 'friend') {
+    return profile
+  }
+  const row = db.select().from(avatars).where(eq(avatars.userId, target.id)).get()
+  const avatar: AvatarLook = row
+    ? { name: row.name, color: row.color, face: row.face, accessory: row.accessory }
+    : { ...DEFAULT_AVATAR }
+  return { ...profile, avatar }
 }
 
 /** Create (or re-open) a pending request from userId to targetUserId. */
@@ -303,9 +436,27 @@ export function sendPreselectedMessage(
   return toMessage(userId, message)
 }
 
-/** Message history with a current friend, oldest first. */
-export function getPreselectedMessages(userId: string, friendId: string) {
+/**
+ * Message history with a current friend, oldest first. Opening the
+ * conversation marks the friend's messages in it as read.
+ */
+export function getPreselectedMessages(
+  userId: string,
+  friendId: string,
+  now: Date = new Date()
+) {
   const friendship = requireActiveFriendship(userId, friendId)
+
+  db.update(friendMessages)
+    .set({ readAt: now })
+    .where(
+      and(
+        eq(friendMessages.friendshipId, friendship.id),
+        ne(friendMessages.senderId, userId),
+        isNull(friendMessages.readAt)
+      )
+    )
+    .run()
 
   return (
     db
