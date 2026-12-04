@@ -24,18 +24,25 @@
     rotation?: number
   }
 
-  const { data: house, error: houseError } = await useFetch<{ decorations: PlacedItem[] }>(
-    '/api/house',
-    { key: HOUSE_KEY }
-  )
+  const { data: house, error: houseError } = await useFetch<{
+    decorations: PlacedItem[]
+    avatarPosition: Point | null
+  }>('/api/house', { key: HOUSE_KEY })
+  const { data: avatar } = await useFetch<AvatarLook>('/api/avatar', { key: AVATAR_KEY })
   const { data: inventory } = await useFetch<OwnedItem[]>('/api/decorations/inventory', {
     key: INVENTORY_KEY,
   })
 
   const placed = ref<PlacedItem[]>([])
-  watch(house, (value) => (placed.value = value?.decorations.map((item) => ({ ...item })) ?? []), {
-    immediate: true,
-  })
+  const avatarPosition = ref<Point | null>(null)
+  watch(
+    house,
+    (value) => {
+      placed.value = value?.decorations.map((item) => ({ ...item })) ?? []
+      avatarPosition.value = value?.avatarPosition ? { ...value.avatarPosition } : null
+    },
+    { immediate: true }
+  )
 
   const trayItems = computed(() =>
     (inventory.value ?? []).filter((owned) => !placed.value.some((item) => item.id === owned.id))
@@ -48,11 +55,14 @@
   const pendingSaves = new Set<Promise<unknown>>()
 
   const selectedItem = computed(() => placed.value.find((item) => item.id === selectedId.value))
+  // The avatar is selected, moved and dragged like a floor item, under AVATAR_ID.
+  const avatarSelected = computed(() => selectedId.value === AVATAR_ID && Boolean(avatar.value))
   const traySelectedItem = computed(() =>
     trayItems.value.find((item) => item.id === traySelectedId.value)
   )
 
   const targetKind = computed<SlotKind | null>(() => {
+    if (moving.value && avatarSelected.value) return 'floor'
     if (moving.value && selectedItem.value) return slotKindFor(selectedItem.value.category)
     if (traySelectedItem.value) return slotKindFor(traySelectedItem.value.category)
     if (trayDrag.value?.moved) return slotKindFor(trayDrag.value.item.category)
@@ -60,6 +70,10 @@
   })
 
   const hint = computed(() => {
+    const avatarName = avatar.value?.name ?? 'your avatar'
+    if (moving.value && avatarSelected.value)
+      return `Tap a highlighted spot to move ${avatarName}.`
+    if (avatarSelected.value) return `${avatarName} selected.`
     if (moving.value && selectedItem.value)
       return `Tap a highlighted spot to move the ${selectedItem.value.name}.`
     if (traySelectedItem.value)
@@ -68,9 +82,8 @@
     return 'Tap an item to select it, or drag it to a new spot.'
   })
 
-  async function save(id: string, change: PlacementChange, undo: () => void) {
+  async function track(request: Promise<unknown>, undo: () => void) {
     errorMessage.value = ''
-    const request = $fetch(`/api/house/decorations/${id}`, { method: 'PATCH', body: change })
     pendingSaves.add(request)
     try {
       await request
@@ -82,7 +95,29 @@
     }
   }
 
+  // Each request goes into a const before track(): passed straight in, $fetch's
+  // typed routes are inferred against Promise<unknown> and vue-tsc gives up
+  // with "Excessive stack depth".
+  function save(id: string, change: PlacementChange, undo: () => void) {
+    const request = $fetch(`/api/house/decorations/${id}`, { method: 'PATCH', body: change })
+    return track(request, undo)
+  }
+
+  function moveAvatarTo(slotId: string) {
+    const slot = ROOM_SLOTS.find((entry) => entry.id === slotId && entry.kind === 'floor')
+    if (!slot) return
+    const before = avatarPosition.value
+    avatarPosition.value = { x: slot.x, y: slot.y }
+    moving.value = false
+    const request = $fetch('/api/house/avatar', {
+      method: 'PATCH',
+      body: { positionX: slot.x, positionY: slot.y },
+    })
+    track(request, () => (avatarPosition.value = before))
+  }
+
   function moveTo(id: string, slotId: string) {
+    if (id === AVATAR_ID) return moveAvatarTo(slotId)
     const item = placed.value.find((entry) => entry.id === id)
     const slot = ROOM_SLOTS.find((entry) => entry.id === slotId)
     if (!item || !slot) return
@@ -138,12 +173,12 @@
   }
 
   function toggleMove() {
-    if (selectedItem.value) moving.value = !moving.value
+    if (selectedItem.value || avatarSelected.value) moving.value = !moving.value
   }
 
   async function done() {
     await Promise.allSettled([...pendingSaves])
-    await refreshNuxtData([HOUSE_KEY, INVENTORY_KEY])
+    await refreshNuxtData([HOUSE_KEY, INVENTORY_KEY, AVATAR_KEY])
     await navigateTo('/')
   }
 
@@ -160,7 +195,8 @@
   }
 
   function onSlotClick(slotId: string) {
-    if (moving.value && selectedItem.value) moveTo(selectedItem.value.id, slotId)
+    if (moving.value && avatarSelected.value) moveAvatarTo(slotId)
+    else if (moving.value && selectedItem.value) moveTo(selectedItem.value.id, slotId)
     else if (traySelectedItem.value) placeFromTray(traySelectedItem.value.id, slotId)
   }
 
@@ -241,13 +277,16 @@
         :selected-id="selectedId"
         :target-kind="targetKind"
         :highlight-slot-id="trayDrag?.slot?.id"
+        :avatar="avatar"
+        :avatar-position="avatarPosition"
         @select="selectRoomItem"
         @place="moveTo"
         @slot-click="onSlotClick"
       />
 
       <DecorateToolbar
-        :has-selection="Boolean(selectedItem)"
+        :has-selection="Boolean(selectedItem) || avatarSelected"
+        :move-only="avatarSelected"
         :moving="moving"
         @rotate="rotateSelected"
         @move="toggleMove"

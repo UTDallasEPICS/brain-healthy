@@ -8,13 +8,24 @@
     rotation: number | null
   }
 
-  withDefaults(
-    defineProps<{ decorations?: RoomDecoration[]; roomAsset?: string; allowFullscreen?: boolean }>(),
+  const props = withDefaults(
+    defineProps<{
+      decorations?: RoomDecoration[]
+      roomAsset?: string
+      allowFullscreen?: boolean
+      avatarPosition?: Point | null
+    }>(),
     {
       decorations: () => [],
       roomAsset: 'decor/cozy-room',
       allowFullscreen: false,
+      avatarPosition: null,
     }
+  )
+
+  // The avatar stands on a free floor slot, never on top of a decoration.
+  const avatarSpot = computed<Point>(
+    () => avatarSlot(props.avatarPosition, decorationSlotIds(props.decorations)) ?? AVATAR_HOME_POINT
   )
 
   function imageFor(assetKey: string) {
@@ -94,7 +105,10 @@
           transform: decorationTransform(item.rotation),
         }"
       />
-      <div class="absolute top-[74%] left-1/2 w-[13%] -translate-x-1/2 -translate-y-1/2">
+      <div
+        class="absolute w-[13%] -translate-x-1/2 -translate-y-1/2"
+        :style="{ left: `${avatarSpot.x}%`, top: `${avatarSpot.y}%` }"
+      >
         <slot name="avatar" />
       </div>
       <slot />

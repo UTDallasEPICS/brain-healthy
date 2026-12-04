@@ -118,7 +118,7 @@
     <!-- My Friends -->
     <section v-else-if="activeTab === 'friends'" aria-label="My friends" class="space-y-3">
       <BaseCard v-if="!list?.friends.length" color="cream" class="space-y-3 text-center">
-        <p class="font-bold">No friends yet</p>
+        <p class="font-bold">You did not add any new friends yet!</p>
         <p class="text-sm opacity-75">Add a classmate by their user ID to get started.</p>
         <BaseButton label="Add a friend" icon="i-lucide-user-plus" @click="activeTab = 'add'" />
       </BaseCard>
@@ -145,7 +145,7 @@
     <!-- Requests -->
     <section v-else-if="activeTab === 'requests'" aria-label="Friend requests" class="space-y-3">
       <p v-if="!list?.incoming.length && !list?.outgoing.length" class="text-sm opacity-75">
-        No friend requests right now.
+        You do not have any current requests!
       </p>
       <ul class="space-y-3">
         <li v-for="request in list?.incoming ?? []" :key="request.requestId">

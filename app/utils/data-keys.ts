@@ -4,3 +4,4 @@
 export const HOUSE_KEY = 'house'
 export const INVENTORY_KEY = 'decoration-inventory'
 export const FRIENDS_KEY = 'friends'
+export const AVATAR_KEY = 'avatar'

@@ -21,6 +21,11 @@ export const houses = sqliteTable('houses', {
     .references(() => user.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   baseAssetKey: text('base_asset_key').notNull(),
+  // Where the student's avatar stands, as room percentages like a decoration's
+  // position. Null until the student first moves it; the room then puts it on
+  // the open floor tile nearest the middle (avatarSlot in app/utils/roomSlots.ts).
+  avatarPositionX: real('avatar_position_x'),
+  avatarPositionY: real('avatar_position_y'),
   createdAt: integer('created_at', { mode: 'timestamp' })
     .notNull()
     .$defaultFn(() => new Date()),
