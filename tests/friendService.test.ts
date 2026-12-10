@@ -52,7 +52,7 @@ vi.stubGlobal('readBody', readBody)
 vi.stubGlobal('getQuery', getQuery)
 
 // Whole seconds, because timestamps are stored at one-second resolution.
-const NOW = new Date(Date.now() + 60 * 60 * 1000); // 1 hour from now, so the extras are always the newest users
+const NOW = new Date(Math.floor((Date.now() + 60 * 60 * 1000) / 1000) * 1000); // 1 hour from now, so the extras are always the newest users
 
 /** user-1 and user-2 as accepted friends; returns the friendship id. */
 function befriend(a = 'user-1', b = 'user-2') {
