@@ -71,6 +71,20 @@
       "when": 1796356410650,
       "tag": "0009_house_avatar_position",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796500000000,
+      "tag": "0010_quest_tier_rewards",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796600000000,
+      "tag": "0011_friend_message_read_at",
+      "breakpoints": true
     }
   ]
 }

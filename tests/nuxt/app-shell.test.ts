@@ -10,6 +10,16 @@ import { useCoinBalance } from '../../app/composables/useCoinBalance'
 // Stands in for the real ledger behind GET /api/coins/balance.
 let serverBalance = 12
 registerEndpoint('/api/coins/balance', () => ({ balance: serverBalance }))
+registerEndpoint('/api/avatar', () => ({
+  name: 'Sunny',
+  color: 'sun',
+  face: 'happy',
+  accessory: 'none',
+}))
+registerEndpoint('/api/auth/get-session', () => ({
+  user: { id: 'user-123', name: 'Test Student', email: 'test@utdallas.edu' },
+  session: { id: 'session-1', userId: 'user-123' },
+}))
 
 describe('app header', () => {
   it('shows the page name from the web address', async () => {
@@ -29,9 +39,26 @@ describe('app header', () => {
 
     expect(wrapper.find('[aria-label="Toggle Theme"]').exists()).toBe(true)
   })
+
+  it('no longer links to the dev test console', async () => {
+    const wrapper = await mountSuspended(AppHeader)
+
+    expect(wrapper.find('[aria-label="Test console"]').exists()).toBe(false)
+  })
 })
 
-describe('piggy bank coin balance', () => {
+describe('profile chip', () => {
+  it('shows your avatar and its name, but keeps the user id in the menu', async () => {
+    const wrapper = await mountSuspended(AppHeader)
+    const chip = wrapper.get('[aria-label="Profile menu"]')
+
+    expect(chip.find('svg[aria-label="Sunny"]').exists()).toBe(true)
+    expect(chip.get('[data-testid="avatar-name"]').text()).toBe('Sunny')
+    expect(chip.text()).not.toContain('user-123')
+  })
+})
+
+describe('coin balance', () => {
   it('shows the balance from the server with the currency label', async () => {
     serverBalance = 12
     const wrapper = await mountSuspended(AppHeader)

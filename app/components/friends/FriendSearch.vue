@@ -1,12 +1,16 @@
 <script setup lang="ts">
-  // The Add tab: look a student up by their exact user id (GET /api/friends/search)
-  // and send them a request. Ids rather than names, because names aren't unique.
+  // The Add tab: up to 10 students you can add straight away
+  // (GET /api/friends/suggestions), plus a lookup by exact user id
+  // (GET /api/friends/search) for anyone else. Ids rather than names, because
+  // names aren't unique.
   type Relationship = 'self' | 'friend' | 'incoming' | 'outgoing' | 'none'
   interface SearchResult {
     userId: string
     username: string
     profileImage: string | null
     relationship: Relationship
+    // Only for yourself and accepted friends (GET /api/friends/search).
+    avatar?: AvatarLook
   }
 
   defineProps<{ myUserId?: string }>()
@@ -16,9 +20,17 @@
   const result = ref<SearchResult | null>(null)
   const notFound = ref(false)
   const searching = ref(false)
-  const adding = ref(false)
+  // The user id a request is being sent to, from the search result or the list.
+  const addingId = ref<string | null>(null)
   const message = ref<{ text: string; error: boolean } | null>(null)
   const copied = ref(false)
+
+  // The tab is mounted each time it is opened, so this list is always fresh.
+  const {
+    data: suggestions,
+    pending: suggestionsPending,
+    error: suggestionsError,
+  } = useLazyFetch<SearchResult[]>('/api/friends/suggestions', { default: () => [] })
 
   const STATUS: Record<Exclude<Relationship, 'none'>, { label: string; color: Tone }> = {
     self: { label: "That's you!", color: 'gray' },
@@ -50,22 +62,27 @@
     }
   }
 
-  async function add() {
-    if (!result.value) return
-    adding.value = true
+  async function add(target: Pick<SearchResult, 'userId' | 'username'>) {
+    addingId.value = target.userId
     message.value = null
     try {
       await $fetch('/api/friends/request', {
         method: 'POST',
-        body: { targetUserId: result.value.userId },
+        body: { targetUserId: target.userId },
       })
-      message.value = { text: `Friend request sent to ${result.value.username}!`, error: false }
-      result.value = { ...result.value, relationship: 'outgoing' }
+      message.value = { text: `Friend request sent to ${target.username}!`, error: false }
+      // Show "Pending…" wherever this student appears on the tab.
+      if (result.value?.userId === target.userId) {
+        result.value = { ...result.value, relationship: 'outgoing' }
+      }
+      suggestions.value = suggestions.value.map((s) =>
+        s.userId === target.userId ? { ...s, relationship: 'outgoing' } : s
+      )
       emit('changed')
     } catch (cause) {
       message.value = { text: errorText(cause), error: true }
     } finally {
-      adding.value = false
+      addingId.value = null
     }
   }
 
@@ -130,13 +147,15 @@
       v-if="result"
       :username="result.username"
       :profile-image="result.profileImage"
+      :avatar="result.avatar"
     >
       <BaseButton
         v-if="result.relationship === 'none'"
         label="Add"
         icon="i-lucide-plus"
-        :loading="adding"
-        @click="add"
+        :loading="addingId === result.userId"
+        :disabled="addingId !== null"
+        @click="add(result)"
       />
       <BaseBadge
         v-else
@@ -144,5 +163,42 @@
         :color="STATUS[result.relationship].color"
       />
     </FriendsFriendCard>
+
+    <!-- People you can add -->
+    <section aria-labelledby="suggestions-heading" class="space-y-3 pt-2">
+      <div>
+        <h3 id="suggestions-heading" class="text-lg font-bold">People you can add</h3>
+        <p class="text-sm opacity-75">Students on Belonging Blocks you aren't friends with yet.</p>
+      </div>
+
+      <p v-if="suggestionsError" class="text-sm">
+        Could not load suggestions. Please refresh and try again.
+      </p>
+      <div v-else-if="suggestionsPending && !suggestions.length" class="space-y-2">
+        <div v-for="n in 3" :key="n" class="bg-surface-muted h-16 animate-pulse rounded-2xl" />
+      </div>
+      <p v-else-if="!suggestions.length" class="text-sm opacity-75">
+        No one new to add right now...
+      </p>
+      <ul v-else class="space-y-2" data-testid="friend-suggestions">
+        <li v-for="person in suggestions" :key="person.userId">
+          <FriendsFriendCard :username="person.username" :profile-image="person.profileImage">
+            <BaseButton
+              v-if="person.relationship === 'none'"
+              label="Add"
+              icon="i-lucide-plus"
+              :loading="addingId === person.userId"
+              :disabled="addingId !== null"
+              @click="add(person)"
+            />
+            <BaseBadge
+              v-else
+              :label="STATUS[person.relationship].label"
+              :color="STATUS[person.relationship].color"
+            />
+          </FriendsFriendCard>
+        </li>
+      </ul>
+    </section>
   </div>
 </template>

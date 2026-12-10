@@ -86,6 +86,9 @@ export const friendMessages = sqliteTable(
     createdAt: integer('created_at', { mode: 'timestamp' })
       .notNull()
       .$defaultFn(() => new Date()),
+    // When the recipient first opened the conversation after this arrived;
+    // null while unread. Drives the friends notification dot.
+    readAt: integer('read_at', { mode: 'timestamp' }),
   },
   // A conversation is read in order.
   (t) => [index('friend_messages_friendship_idx').on(t.friendshipId, t.createdAt)]

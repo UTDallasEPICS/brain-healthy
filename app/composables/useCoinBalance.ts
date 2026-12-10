@@ -1,9 +1,9 @@
 // The user's coin balance, shared by every component on the page.
 //
-// The header's piggy bank loads it from GET /api/coins/balance under this key,
+// The header's coin count loads it from GET /api/coins/balance under this key,
 // and the backend ledger stays the single source of truth: anything that earns
 // or spends coins calls `refreshBalance()` afterwards (or `setBalance()` when
-// the server already answered with the new balance) so the piggy bank updates
+// the server already answered with the new balance) so the header updates
 // without a page refresh.
 export const COIN_BALANCE_KEY = 'coin-balance'
 

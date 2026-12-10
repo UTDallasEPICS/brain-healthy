@@ -1,17 +1,25 @@
 <script setup lang="ts">
-  // The Quests tab: everyday quests to complete, plus the video lessons and
-  // their quizzes. Both earn coins, so the header's piggy bank is updated after
-  // each one (see composables/useCoinBalance.ts).
+  // The Quests tab: this week's shared wellness challenge, easy daily quests,
+  // hard weekly quests, plus the video lessons and their quizzes. All earn
+  // coins, so the header's coin count is updated after each one (see
+  // composables/useCoinBalance.ts).
+  //
+  // Resets follow campus time (America/Chicago): daily quests at midnight,
+  // weekly quests and the challenge at Monday 12:00am. The server sends each
+  // quest's `resetsAt`, so the page never works out time zones itself.
   type Frequency = 'daily' | 'weekly' | 'once'
+  type Difficulty = 'easy' | 'hard' | 'challenge'
   interface Quest {
     id: string
     name: string
     description: string
     frequency: Frequency
+    difficulty: Difficulty
     rewardAmount: number
     contentUrl: string | null
     completed: boolean
     eligible: boolean
+    resetsAt: string | null
   }
   interface QuestCompletion {
     coinsEarned: number
@@ -29,15 +37,83 @@
     pending: lessonsPending,
     error: lessonsError,
   } = await useFetch('/api/lessons', { key: 'lessons' })
+  // The header's title, which otherwise comes from the path ("Quests").
+  definePageMeta({ title: 'Quests & Lessons' })
+
   const { setBalance } = useCoinBalance()
 
-  const FREQUENCY = {
-    daily: { label: 'Daily', color: 'yellow' },
-    weekly: { label: 'Weekly', color: 'blue' },
-    once: { label: 'One-time', color: 'purple' },
-  } as const
+  const GROUPS = [
+    {
+      id: 'easy',
+      title: 'Daily quests',
+      badge: { label: 'Easy', color: 'green' },
+      matches: (q: Quest) => q.difficulty === 'easy' && q.frequency === 'daily',
+    },
+    {
+      id: 'hard',
+      title: 'Weekly quests',
+      badge: { label: 'Hard', color: 'pink' },
+      matches: (q: Quest) => q.difficulty === 'hard',
+    },
+    {
+      id: 'once',
+      title: 'One-time quests',
+      badge: { label: 'One-time', color: 'purple' },
+      matches: (q: Quest) => q.difficulty === 'easy' && q.frequency !== 'daily',
+    },
+  ] as const
+
+  const challenge = computed(() => quests.value?.find((q) => q.difficulty === 'challenge'))
+  const groups = computed(() =>
+    GROUPS.map((group) => {
+      const matching = quests.value?.filter(group.matches) ?? []
+      // Every quest in a group shares one period, so the first one's reset is the group's.
+      return { ...group, quests: matching, resetsAt: matching[0]?.resetsAt ?? null }
+    }).filter((group) => group.quests.length)
+  )
 
   const questsDone = computed(() => quests.value?.filter((quest) => quest.completed).length ?? 0)
+
+  // ---- Reset countdowns -------------------------------------------------
+
+  // Ticks on the client only (the countdown is wrapped in <ClientOnly>), so
+  // server and client markup never disagree about the current minute.
+  const now = ref(Date.now())
+  let ticker: ReturnType<typeof setInterval> | undefined
+  onMounted(() => {
+    ticker = setInterval(() => {
+      now.value = Date.now()
+      // A period just ended: fetch the fresh statuses so quests reopen.
+      if (quests.value?.some((q) => q.resetsAt && Date.parse(q.resetsAt) <= now.value)) {
+        refreshQuests()
+      }
+    }, 30_000)
+  })
+  onBeforeUnmount(() => clearInterval(ticker))
+
+  const campusTime = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago',
+    weekday: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  })
+
+  /** Time left until `resetsAt`: "5h 12m", "3d 4h", "8m". */
+  function timeUntil(resetsAt: string) {
+    const minutes = Math.max(0, Math.ceil((Date.parse(resetsAt) - now.value) / 60_000))
+    const days = Math.floor(minutes / 1440)
+    const hours = Math.floor((minutes % 1440) / 60)
+    const mins = minutes % 60
+    if (days) return `${days}d ${hours}h`
+    if (hours) return `${hours}h ${mins}m`
+    return `${mins}m`
+  }
+
+  /** The exact reset moment in campus time, e.g. "Mon 12:00 AM CST". */
+  function campusResetTime(resetsAt: string) {
+    return campusTime.format(new Date(resetsAt))
+  }
 
   // ---- Quests ------------------------------------------------------------
 
@@ -85,8 +161,11 @@
     <section aria-labelledby="quests-heading" class="space-y-4">
       <div class="flex items-end justify-between gap-3">
         <div>
-          <h2 id="quests-heading" class="text-2xl font-bold">Quests &amp; Lessons</h2>
-          <p class="text-sm opacity-75">Small healthy habits. Each one earns coins.</p>
+          <h2 id="quests-heading" class="text-2xl font-bold">Quests</h2>
+          <p class="text-sm opacity-75">
+            Small healthy habits. Easy quests reset daily, hard ones every Monday (Central
+            Time).
+          </p>
         </div>
         <span v-if="quests?.length" class="text-sm font-bold whitespace-nowrap">
           {{ questsDone }} / {{ quests.length }} done
@@ -111,45 +190,108 @@
       <p v-else-if="!quests?.length" class="text-sm opacity-75">
         No quests right now. Check back soon!
       </p>
-      <ul v-else class="space-y-3">
-        <li v-for="quest in quests" :key="quest.id">
-          <BaseCard :color="quest.completed ? 'gray' : 'cream'" class="flex items-center gap-4">
+      <template v-else>
+        <!-- This week's shared wellness challenge -->
+        <BaseCard
+          v-if="challenge"
+          :color="challenge.completed ? 'gray' : 'lavender'"
+          class="space-y-3"
+          data-testid="weekly-challenge"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <UIcon name="i-lucide-trophy" class="size-5" />
+            <p class="text-xs font-bold tracking-widest uppercase">This week's wellness challenge</p>
+            <span v-if="challenge.rewardAmount" class="text-sm font-bold">
+              +{{ formatCoins(challenge.rewardAmount) }}
+            </span>
+          </div>
+          <div class="flex items-center gap-4">
             <div class="min-w-0 flex-1 space-y-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <BaseBadge
-                  :label="FREQUENCY[quest.frequency].label"
-                  :color="FREQUENCY[quest.frequency].color"
-                />
-                <span v-if="quest.rewardAmount" class="text-sm font-bold">
-                  +{{ formatCoins(quest.rewardAmount) }}
-                </span>
-              </div>
-              <h3 class="font-bold">{{ quest.name }}</h3>
-              <p class="text-sm opacity-80">{{ quest.description }}</p>
-              <a
-                v-if="quest.contentUrl"
-                :href="quest.contentUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 text-sm font-bold underline"
-              >
-                Learn more <UIcon name="i-lucide-external-link" class="size-4" />
-              </a>
+              <h3 class="text-xl font-bold">{{ challenge.name }}</h3>
+              <p class="text-sm">{{ challenge.description }}</p>
+              <p class="text-xs opacity-75">
+                Everyone gets the same challenge this week. Take it on with your friends!
+              </p>
             </div>
-
-            <BaseBadge v-if="quest.completed" label="Done ✓" color="green" class="shrink-0" />
+            <BaseBadge v-if="challenge.completed" label="Done ✓" color="green" class="shrink-0" />
             <BaseButton
-              v-else-if="quest.eligible"
+              v-else-if="challenge.eligible"
               label="Complete"
+              color="yellow"
               class="shrink-0"
-              :loading="completing === quest.id"
+              :loading="completing === challenge.id"
               :disabled="completing !== null"
-              @click="complete(quest)"
+              @click="complete(challenge)"
             />
             <BaseBadge v-else label="In review" color="gray" class="shrink-0" />
-          </BaseCard>
-        </li>
-      </ul>
+          </div>
+          <ClientOnly v-if="challenge.resetsAt">
+            <p class="flex items-center gap-1 text-xs font-bold">
+              <UIcon name="i-lucide-clock" class="size-3.5" />
+              New challenge in {{ timeUntil(challenge.resetsAt) }} ({{
+                campusResetTime(challenge.resetsAt)
+              }})
+            </p>
+          </ClientOnly>
+        </BaseCard>
+
+        <section
+          v-for="group in groups"
+          :key="group.id"
+          :aria-labelledby="`quests-${group.id}-heading`"
+          class="space-y-3"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 :id="`quests-${group.id}-heading`" class="flex items-center gap-2 text-lg font-bold">
+              {{ group.title }}
+              <BaseBadge :label="group.badge.label" :color="group.badge.color" />
+            </h3>
+            <ClientOnly v-if="group.resetsAt">
+              <span
+                class="flex items-center gap-1 text-xs font-bold opacity-80"
+                :title="`Resets ${campusResetTime(group.resetsAt)}`"
+              >
+                <UIcon name="i-lucide-clock" class="size-3.5" />
+                Resets in {{ timeUntil(group.resetsAt) }}
+              </span>
+            </ClientOnly>
+          </div>
+
+          <ul class="space-y-3">
+            <li v-for="quest in group.quests" :key="quest.id">
+              <BaseCard :color="quest.completed ? 'gray' : 'cream'" class="flex items-center gap-4">
+                <div class="min-w-0 flex-1 space-y-1">
+                  <span v-if="quest.rewardAmount" class="text-sm font-bold">
+                    +{{ formatCoins(quest.rewardAmount) }}
+                  </span>
+                  <h4 class="font-bold">{{ quest.name }}</h4>
+                  <p class="text-sm opacity-80">{{ quest.description }}</p>
+                  <a
+                    v-if="quest.contentUrl"
+                    :href="quest.contentUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 text-sm font-bold underline"
+                  >
+                    Learn more <UIcon name="i-lucide-external-link" class="size-4" />
+                  </a>
+                </div>
+
+                <BaseBadge v-if="quest.completed" label="Done ✓" color="green" class="shrink-0" />
+                <BaseButton
+                  v-else-if="quest.eligible"
+                  label="Complete"
+                  class="shrink-0"
+                  :loading="completing === quest.id"
+                  :disabled="completing !== null"
+                  @click="complete(quest)"
+                />
+                <BaseBadge v-else label="In review" color="gray" class="shrink-0" />
+              </BaseCard>
+            </li>
+          </ul>
+        </section>
+      </template>
     </section>
 
     <!-- Lessons -->

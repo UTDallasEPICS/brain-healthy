@@ -47,7 +47,7 @@ export const auth = betterAuth({
       await transporter.sendMail({
         from: env.EMAIL_FROM,
         to: user.email,
-        subject: 'Verify your email for brain-healthy',
+        subject: 'Verify your email for Belonging Blocks',
         html: `<p>Click <a href="${url}">here</a> to verify your email address.</p>`,
       })
     },

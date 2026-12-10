@@ -16,15 +16,16 @@ import {
   toWebHandler,
 } from 'h3'
 import { eq } from 'drizzle-orm'
-import { activities, rewardRules, submissions, user } from '../server/db/schema'
+import { activities, lessons, rewardRules, submissions, user } from '../server/db/schema'
 import { db } from '../server/utils/db'
-import { periodKeyFor } from '../server/utils/period'
+import { nextPeriodStart, periodKeyFor } from '../server/utils/period'
 import {
   getAvailableQuests,
   getQuestById,
   getQuestForUser,
   getQuestHistory,
   isQuestEligible,
+  weeklyChallengeId,
 } from '../server/utils/questService'
 
 vi.mock('../server/utils/db', async () => {
@@ -47,6 +48,10 @@ vi.stubGlobal('getValidatedQuery', getValidatedQuery)
 // Seeded by migration 0001.
 const QUEST_RULE = 'seed-rule-quest-complete'
 const EVENT_RULE = 'seed-rule-event-participation'
+// Seeded by migration 0010.
+const EASY_RULE = 'seed-rule-quest-easy'
+const HARD_RULE = 'seed-rule-quest-hard'
+const CHALLENGE_RULE = 'seed-rule-wellness-challenge'
 
 // Wednesday 2026-10-28, noon in Dallas (CDT, UTC-5).
 const NOW = new Date('2026-10-28T17:00:00Z')
@@ -96,6 +101,7 @@ const status = (questId: string, now = NOW) => {
 
 beforeEach(() => {
   db.delete(submissions).run()
+  db.delete(lessons).run()
   db.delete(activities).run()
   db.delete(user).run()
   db.update(rewardRules)
@@ -149,6 +155,65 @@ describe('periodKeyFor', () => {
   })
 })
 
+describe('nextPeriodStart', () => {
+  it('daily quests reset at the next campus midnight', () => {
+    // Wednesday noon CDT → Thursday 12:00am CDT (UTC-5).
+    expect(nextPeriodStart('daily', NOW)).toEqual(new Date('2026-10-29T05:00:00Z'))
+    // 11:30pm Tuesday in Dallas (already Wednesday in UTC) → Wednesday midnight.
+    expect(nextPeriodStart('daily', new Date('2026-10-28T04:30:00Z'))).toEqual(
+      new Date('2026-10-28T05:00:00Z')
+    )
+  })
+
+  it('weekly quests reset at the next campus Monday 12:00am', () => {
+    // DST ends Sunday 2026-11-01, so that Monday midnight is CST (UTC-6).
+    expect(nextPeriodStart('weekly', NOW)).toEqual(new Date('2026-11-02T06:00:00Z'))
+    // Sunday 11:59pm → one minute later.
+    expect(nextPeriodStart('weekly', new Date('2026-11-02T05:59:00Z'))).toEqual(
+      new Date('2026-11-02T06:00:00Z')
+    )
+    // Exactly Monday 12:00am starts a new week, which ends the Monday after.
+    expect(nextPeriodStart('weekly', new Date('2026-11-02T06:00:00Z'))).toEqual(
+      new Date('2026-11-09T06:00:00Z')
+    )
+  })
+
+  it('stays on campus midnight across the daylight-saving change', () => {
+    // Saturday → Sunday 12:00am, still CDT.
+    expect(nextPeriodStart('daily', new Date('2026-10-31T17:00:00Z'))).toEqual(
+      new Date('2026-11-01T05:00:00Z')
+    )
+    // Sunday (now CST) → Monday 12:00am CST.
+    expect(nextPeriodStart('daily', new Date('2026-11-01T18:00:00Z'))).toEqual(
+      new Date('2026-11-02T06:00:00Z')
+    )
+    // Spring forward: Saturday 2026-03-07 (CST) → Sunday 12:00am, still CST.
+    expect(nextPeriodStart('daily', new Date('2026-03-07T18:00:00Z'))).toEqual(
+      new Date('2026-03-08T06:00:00Z')
+    )
+    // Sunday 2026-03-08 (CDT from 2am) → Monday 12:00am CDT.
+    expect(nextPeriodStart('daily', new Date('2026-03-08T18:00:00Z'))).toEqual(
+      new Date('2026-03-09T05:00:00Z')
+    )
+  })
+
+  it('every reset lands on a fresh period key', () => {
+    for (const at of [NOW, days(3), days(4), days(30), days(130)]) {
+      for (const recurrence of ['daily', 'weekly'] as const) {
+        const reset = nextPeriodStart(recurrence, at)!
+        expect(periodKeyFor(recurrence, new Date(reset.getTime() - 1000))).toBe(
+          periodKeyFor(recurrence, at)
+        )
+        expect(periodKeyFor(recurrence, reset)).not.toBe(periodKeyFor(recurrence, at))
+      }
+    }
+  })
+
+  it('one-time quests never reset', () => {
+    expect(nextPeriodStart('once', NOW)).toBeNull()
+  })
+})
+
 describe('getAvailableQuests', () => {
   it('lists active quests with name, description, frequency, reward, and status', () => {
     expect(getAvailableQuests('user-1', NOW)).toEqual([
@@ -157,12 +222,14 @@ describe('getAvailableQuests', () => {
         name: 'hydration',
         description: 'hydration description',
         frequency: 'daily',
+        difficulty: 'easy',
         rewardAmount: 1,
         contentUrl: null,
         completed: false,
         eligible: true,
+        resetsAt: new Date('2026-10-29T05:00:00Z'),
       },
-      expect.objectContaining({ id: 'intro-lesson', frequency: 'once' }),
+      expect.objectContaining({ id: 'intro-lesson', frequency: 'once', resetsAt: null }),
       expect.objectContaining({ id: 'screen-free-evening', frequency: 'weekly' }),
     ])
   })
@@ -197,6 +264,94 @@ describe('getAvailableQuests', () => {
 
     db.update(rewardRules).set({ enabled: false }).where(eq(rewardRules.id, QUEST_RULE)).run()
     expect(getAvailableQuests('user-1', NOW)[0]!.rewardAmount).toBe(0)
+  })
+})
+
+describe('quest tiers', () => {
+  it('easy daily quests pay 5 coins and hard weekly quests pay 15', () => {
+    addQuest('easy-quest', 'daily', { rewardRuleId: EASY_RULE })
+    addQuest('hard-quest', 'weekly', { rewardRuleId: HARD_RULE })
+
+    expect(getQuestById('easy-quest')).toMatchObject({ difficulty: 'easy', rewardAmount: 5 })
+    expect(getQuestById('hard-quest')).toMatchObject({ difficulty: 'hard', rewardAmount: 15 })
+  })
+
+  it("reads each quest's amount from its own rule", () => {
+    addQuest('easy-quest', 'daily', { rewardRuleId: EASY_RULE })
+    db.update(rewardRules).set({ coinAmount: 7 }).where(eq(rewardRules.id, EASY_RULE)).run()
+
+    expect(getQuestById('easy-quest')!.rewardAmount).toBe(7)
+    expect(getQuestById('hydration')!.rewardAmount).toBe(1)
+
+    db.update(rewardRules).set({ coinAmount: 5 }).where(eq(rewardRules.id, EASY_RULE)).run()
+  })
+
+  it('leaves quests that only back a lesson out of the list', () => {
+    db.insert(lessons)
+      .values({
+        id: 'lesson-1',
+        activityId: 'intro-lesson',
+        title: 'Lesson',
+        description: 'Lesson description',
+        videoUrl: 'https://example.com/video',
+      })
+      .run()
+
+    expect(getAvailableQuests('user-1', NOW).map((q) => q.id)).toEqual([
+      'hydration',
+      'screen-free-evening',
+    ])
+    expect(getQuestById('intro-lesson')).toBeDefined()
+  })
+})
+
+describe('weekly wellness challenge', () => {
+  const POOL = ['challenge-a', 'challenge-b', 'challenge-c']
+
+  beforeEach(() => {
+    for (const id of POOL) addQuest(id, 'weekly', { rewardRuleId: CHALLENGE_RULE })
+  })
+
+  const listedChallenges = (userId: string, now = NOW) =>
+    getAvailableQuests(userId, now).filter((q) => q.difficulty === 'challenge')
+
+  it('offers exactly one challenge, worth 20 coins, the same for everyone', () => {
+    const pick = weeklyChallengeId(NOW)
+    expect(POOL).toContain(pick)
+
+    for (const userId of ['user-1', 'user-2']) {
+      expect(listedChallenges(userId)).toEqual([
+        expect.objectContaining({
+          id: pick,
+          difficulty: 'challenge',
+          rewardAmount: 20,
+          eligible: true,
+          resetsAt: new Date('2026-11-02T06:00:00Z'),
+        }),
+      ])
+    }
+  })
+
+  it("keeps the same challenge all week, and only this week's can be completed", () => {
+    const pick = weeklyChallengeId(NOW)!
+
+    // Monday 12:00am through Sunday 11:59pm of the same campus week.
+    expect(weeklyChallengeId(new Date('2026-10-26T05:00:00Z'))).toBe(pick)
+    expect(weeklyChallengeId(new Date('2026-11-02T05:59:00Z'))).toBe(pick)
+
+    for (const id of POOL) {
+      expect(isQuestEligible('user-1', id, NOW)).toBe(id === pick)
+    }
+  })
+
+  it('rotates through the pool from week to week', () => {
+    const picks = new Set(Array.from({ length: 10 }, (_, week) => weeklyChallengeId(days(7 * week))))
+    expect(picks.size).toBeGreaterThan(1)
+  })
+
+  it('is undefined when the pool is empty', () => {
+    db.delete(activities).where(eq(activities.rewardRuleId, CHALLENGE_RULE)).run()
+    expect(weeklyChallengeId(NOW)).toBeUndefined()
   })
 })
 
@@ -247,6 +402,7 @@ describe('getQuestById / isQuestEligible', () => {
       name: 'screen-free-evening',
       description: 'screen-free-evening description',
       frequency: 'weekly',
+      difficulty: 'hard',
       rewardAmount: 1,
       contentUrl: null,
     })
