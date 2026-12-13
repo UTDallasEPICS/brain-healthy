@@ -1,16 +1,14 @@
-# Nuxt Template (Better Auth + Drizzle + SQLite)
+# Brain Healthy: Building Blocks
 
-A modern, production-ready Nuxt 4 template featuring a robust authentication system, ORM integration, and a clean UI foundation.
+A cozy wellness game to improve UTD students' mental health.
 
 ## Features
 
-- **Nuxt 4**: The latest and greatest from the Nuxt team.
-- **Better Auth**: Comprehensive authentication with **Email OTP** support.
-- **Drizzle**: Type-safe ORM for interacting with the database.
-- **SQLite**: Lightweight, zero-configuration database, ideal for development and small-to-medium projects.
-- **Nuxt UI v4**: Beautiful, accessible, and customizable UI components built with Tailwind CSS.
-- **Nodemailer**: Pre-configured for sending verification emails via Gmail.
-- **Vitest**: A ready-to-run testing baseline with an example component test. See [Testing](#testing).
+- **Quest Tracking**: Students can complete mental health quests for rewards.
+- **Lesson Modules**: Students can watch educational videos and complete quizzes for understanding.
+- **Friend Connection**: Student can add friends, send messages, and visit their space.
+- **Event QR**: Students can scan on-campus QR codes for check-in and earn rewards.
+- **House Decoration**: Students can decorate their space with furnitures from the shop.
 
 ## Stack
 
@@ -21,9 +19,7 @@ A modern, production-ready Nuxt 4 template featuring a robust authentication sys
 - **UI Framework**: [Nuxt UI](https://ui.nuxt.com/)
 - **Email**: [Nodemailer](https://nodemailer.com/)
 
-## Getting Started
-
-See the [Documentation](#documentation) section for topic guides. Otherwise, follow the setup steps below.
+## Set Up
 
 ### 1. Clone the repository
 
@@ -101,13 +97,13 @@ short-lived (15 min) JWT from `GET /api/auth/token` while signed in, and call th
 
 ## Project Structure
 
-- `app/`: Frontend code (pages, components, assets, composables).
+- `app/`: Frontend code (pages, components, assets, composables, middleware, utils).
 - `server/`: Backend code (API routes, authentication logic, database utilities).
 - `server/db/`: Database schema and seed scripts.
 - `drizzle/`: Generated migrations.
 - `public/`: Static assets.
 - `tests/`: Automated tests (Vitest).
-- `docs/`: Project documentation (see [Documentation](#documentation)).
+- `docs/`: Project documentation.
 
 ## Documentation
 
