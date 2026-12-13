@@ -10,6 +10,41 @@ A cozy wellness game to improve UTD students' mental health.
 - **Event QR**: Students can scan on-campus QR codes for check-in and earn rewards.
 - **House Decoration**: Students can decorate their space with furnitures from the shop.
 
+## Functional Requirements
+
+For all pages: User can access all other pages (except Shop, Decorate) in bottom nav bar. Shop is accessible through an icon in the header, and Decorate is accessible through Home. Light/ dark mode and coin balance are shown in header. Event QR page is yet to be implemented.
+
+- **Home**:
+  - User can access Decorate page in front of house
+  - User can see personal space and placed decorations
+    
+- **Avartar**:
+  - User can see personal avatar and place available customizations
+
+- **Decorate**:
+  - User can access personal inventory and place them inside home
+ 
+- **Inventory**:
+  - User can see available furnitures in Furniture, Wall, Decor categories
+
+- **Shop**:
+  - User can purchase available furnitures in Furniture, Wall, Decor categories
+  - Coin balance is updated according to purchase prices.
+ 
+- **Friends**:
+  - User can see current friends and pending requests
+  - User can add new friends through IDs
+  - User can send friends pre-made messages and visit their space.
+    
+- **Quests**:
+  - User can complete daily, weekly, monthly mental health quests for rewards.
+  - Coin balance is updated according to quest rewards.
+  - User can access Lesson Modules at the end of the page.
+    
+- **Lesson Modules**:
+  - Students can watch educational videos and complete quizzes for understanding.
+  - Coin balance is updated according to lesson rewards.
+
 ## Stack
 
 - **Framework**: [Nuxt](https://nuxt.com/)
